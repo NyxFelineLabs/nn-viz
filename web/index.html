@@ -31,7 +31,7 @@
       margin: 0;
       color: var(--ink);
       background: var(--canvas);
-      font-family: Inter, "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+      font-family: Aptos, "Segoe UI", "Microsoft YaHei", sans-serif;
       font-size: 14px;
       line-height: 1.5;
     }
@@ -156,7 +156,6 @@
       color: #6e271d;
       background: var(--danger-bg);
       border: 1px solid #e9bdb4;
-      border-left: 4px solid var(--vermillion);
       border-radius: 7px;
     }
     .alert h2 { margin: 0 0 3px; font-size: 14px; }
@@ -288,7 +287,6 @@
       color: #713600;
       background: #fff4e3;
       border: 1px solid #efd0a2;
-      border-left: 3px solid var(--orange);
       border-radius: 6px;
       font-size: 11px;
     }
@@ -324,9 +322,6 @@
       gap: 4px;
       font-weight: 800;
     }
-    .lint-pass td:first-child { box-shadow: inset 3px 0 0 var(--green); }
-    .lint-fail td:first-child { box-shadow: inset 3px 0 0 var(--vermillion); }
-    .lint-neutral td:first-child { box-shadow: inset 3px 0 0 var(--orange); }
     .lint-note { line-height: 1.45; }
     .visual-card.lint-card {
       border: 2px solid #8ec3dc;
@@ -343,7 +338,6 @@
       padding: 9px 11px;
       color: #17384d;
       background: #eaf5fa;
-      border-left: 4px solid var(--blue);
       border-radius: 5px;
       font-size: 13px;
       font-weight: 800;
@@ -464,7 +458,6 @@
       padding: 10px 11px;
       background: white;
       border: 1px solid #dce5ea;
-      border-left: 3px solid var(--orange);
       border-radius: 6px;
     }
     .ai-improvement h4 { margin: 0 0 5px; font-size: 13px; }
@@ -484,7 +477,6 @@
       color: #17384d;
       background: #eef7fb;
       border-color: #c4ddea;
-      border-left: 4px solid var(--blue);
       font-weight: 700;
     }
     .ai-warnings {
@@ -598,7 +590,7 @@
       color: white;
       background: #18384b;
       border-radius: 6px;
-      box-shadow: 0 5px 18px rgba(20, 42, 56, 0.2);
+      box-shadow: 0 5px 18px rgba(0, 0, 0, 0.18);
       font-size: 10px;
       line-height: 1.45;
       white-space: pre-line;
@@ -640,13 +632,486 @@
       .field.wide { grid-column: auto; }
       .drop-zone { padding: 24px 14px; }
     }
+
+    /* Instrument Bench visual system */
+    :root {
+      --ink: #14262d;
+      --muted: #53666d;
+      --line: #c8d4d1;
+      --paper: #ffffff;
+      --canvas: #edf1ee;
+      --blue: #006f67;
+      --ink-blue: #173a45;
+      --danger: #9f3029;
+      --danger-bg: #fbefec;
+      --action: #a5410a;
+      --action-deep: #77300a;
+      --instrument-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      --instrument-data: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+    }
+    body {
+      color: var(--ink);
+      background: var(--canvas);
+      font-family: Aptos, "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    .page {
+      width: min(1180px, 100%);
+      min-width: 0;
+      padding: 26px 24px 40px;
+    }
+    .card,
+    .visual-card,
+    .visual-body,
+    .result-body {
+      min-width: 0;
+      max-width: 100%;
+    }
+    .masthead {
+      position: relative;
+      align-items: flex-end;
+      overflow: hidden;
+      margin-bottom: 22px;
+      padding: 32px 36px 30px;
+      color: #f7fbf8;
+      background: var(--ink);
+      border-radius: 16px;
+    }
+    .masthead::after {
+      position: absolute;
+      right: -64px;
+      bottom: -118px;
+      width: 250px;
+      height: 250px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 50%;
+      box-shadow: 0 0 0 34px rgba(255, 255, 255, 0.045), 0 0 0 68px rgba(255, 255, 255, 0.025);
+      content: "";
+      pointer-events: none;
+    }
+    .masthead > * { position: relative; z-index: 1; }
+    h1 {
+      max-width: 760px;
+      margin: 0;
+      color: #fff;
+      font-family: var(--instrument-serif);
+      font-size: clamp(2.35rem, 5vw, 4.25rem);
+      font-weight: 700;
+      line-height: 0.98;
+      letter-spacing: -0.035em;
+    }
+    .lede {
+      max-width: 690px;
+      margin-top: 13px;
+      color: #bfd0cf;
+      font-size: 14px;
+    }
+    .local-badge {
+      margin-top: 0;
+      padding: 6px 11px;
+      color: #5b2105;
+      background: #f4d8ca;
+      border: 0;
+      font-size: 11px;
+    }
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(20, 38, 45, 0.06);
+    }
+    .upload-card {
+      padding: 12px;
+      background: var(--paper);
+    }
+    .drop-zone {
+      min-height: 246px;
+      padding: 32px;
+      background: #f8faf8;
+      border: 2px solid #aebfbb;
+      border-radius: 11px;
+      transition: border-color 160ms ease, background 160ms ease;
+    }
+    .drop-zone:focus-visible,
+    .drop-zone.is-dragging {
+      background: #eef6f3;
+      border-color: var(--blue);
+      box-shadow: 0 0 0 4px rgba(0, 111, 103, 0.14);
+    }
+    .drop-mark {
+      width: 54px;
+      height: 54px;
+      margin-bottom: 14px;
+      color: white;
+      background: var(--action);
+      border-radius: 12px;
+      font-family: var(--instrument-serif);
+      font-size: 32px;
+    }
+    .drop-title {
+      color: var(--ink);
+      font-family: var(--instrument-serif);
+      font-size: 25px;
+      line-height: 1.18;
+    }
+    .drop-help {
+      margin: 7px 0 19px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .button {
+      min-width: 118px;
+      min-height: 42px;
+      padding: 9px 17px;
+      background: var(--action);
+      border-color: var(--action);
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    .button:hover {
+      background: var(--action-deep);
+      border-color: var(--action-deep);
+    }
+    .button.secondary {
+      color: var(--ink-blue);
+      background: white;
+      border-color: #8fb7b2;
+    }
+    .button.secondary:hover {
+      background: #edf6f3;
+      border-color: var(--blue);
+    }
+    .drop-status {
+      margin: 9px 3px 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .result { margin-top: 22px; }
+    .result-header,
+    .visual-header {
+      align-items: flex-start;
+      padding: 20px 22px 15px;
+      background: #f8faf8;
+      border-bottom: 1px solid var(--line);
+    }
+    .result h2,
+    .visual-header h2 {
+      color: var(--ink);
+      font-family: var(--instrument-serif);
+      font-size: 24px;
+      line-height: 1.12;
+    }
+    .source-file {
+      max-width: 48%;
+      padding: 5px 9px;
+      color: var(--ink-soft, #29434c);
+      background: #e8efec;
+      border-radius: 5px;
+      font-family: var(--instrument-data);
+      font-size: 11px;
+    }
+    .result-body,
+    .visual-body { padding: 18px 22px 20px; }
+    .section-title {
+      margin-bottom: 11px;
+      color: var(--ink);
+      font-size: 14px;
+    }
+    .field-grid {
+      gap: 0;
+      margin-bottom: 8px;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+    }
+    .field {
+      padding: 13px 14px 12px;
+      background: transparent;
+      border: 0;
+      border-radius: 0;
+    }
+    .field-label {
+      margin-bottom: 4px;
+      color: var(--muted);
+      font-size: 11.5px;
+    }
+    .field-value {
+      color: var(--ink);
+      font-family: var(--instrument-data);
+      font-size: 15px;
+      font-variant-numeric: tabular-nums;
+    }
+    .field-note {
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .field.wide:last-child { border-right: 0; }
+    .visual-stack { gap: 22px; margin-top: 22px; }
+    .visual-note {
+      max-width: 720px;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+    .estimated-badge {
+      padding: 3px 8px;
+      color: #5b2105;
+      background: #fbe7dc;
+      border: 1px solid #e8bda5;
+      font-size: 11px;
+    }
+    .estimated-badge.has-measurement {
+      color: #075a51;
+      background: #e4f4ef;
+      border-color: #9fcfc5;
+    }
+    .budget-chart {
+      height: 340px;
+      margin: 2px 0 15px;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+    .table-wrap,
+    .lint-table-wrap {
+      overflow-x: auto;
+      padding: 8px;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+    th,
+    td { padding: 11px 13px; }
+    th {
+      padding-top: 10px;
+      padding-bottom: 10px;
+      color: #3f555d;
+      background: #edf3f0;
+      border-bottom-color: var(--line);
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.035em;
+    }
+    tbody tr + tr td { border-top-color: #e0e8e5; }
+    td:first-child { color: var(--ink); }
+    td:nth-child(2),
+    th:nth-child(2),
+    td:nth-child(3),
+    th:nth-child(3),
+    .total-note {
+      font-family: var(--instrument-data);
+      font-variant-numeric: tabular-nums;
+    }
+    td:last-child { color: var(--muted); font-size: 12px; }
+    .total-row td {
+      color: var(--ink-blue);
+      background: #e8f2ef;
+      border-top: 2px solid #a9cac3;
+    }
+    .total-note { font-size: 11px; }
+    .measurement-warning {
+      color: #663300;
+      background: #fff3e3;
+      border-color: #e8c58f;
+      border-radius: 7px;
+      font-size: 12px;
+    }
+    .assumptions {
+      margin-top: 13px;
+      padding: 11px 13px 11px 30px;
+      color: var(--muted);
+      background: #f5f8f6;
+      border: 1px solid #dfe8e4;
+      border-radius: 8px;
+      font-size: 12px;
+    }
+    .lint-summary {
+      padding: 6px 10px;
+      color: #fff;
+      background: var(--ink);
+      border-color: var(--ink);
+      font-family: var(--instrument-data);
+      font-size: 11.5px;
+    }
+    .lint-table { min-width: 850px; }
+    .lint-table td:nth-child(3),
+    .lint-table td:nth-child(4) {
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+    .lint-status {
+      min-width: 68px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+    }
+    .lint-pass .lint-status { color: #075a51; background: #e4f4ef; }
+    .lint-fail .lint-status { color: #84261e; background: #fae8e5; }
+    .lint-neutral .lint-status { color: #704000; background: #fff0d8; }
+    .lint-note { color: #3f555d; }
+    .lint-why {
+      margin-top: 7px;
+      padding-top: 6px;
+      color: #6c3300;
+      border-top-color: #dbc8ae;
+      font-size: 11.5px;
+      font-weight: 650;
+    }
+    #ai-analysis-panel {
+      background: #f8faf8;
+      box-shadow: none;
+    }
+    #ai-analysis-panel .visual-header {
+      padding: 18px 20px 14px;
+      background: transparent;
+    }
+    #ai-analysis-panel .visual-header h2 { font-size: 21px; }
+    .ai-api-settings {
+      margin-bottom: 14px;
+      padding: 15px;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+    .ai-api-grid { gap: 11px; }
+    .ai-api-field span { color: #3f555d; font-size: 11.5px; }
+    .ai-api-field input,
+    .ai-api-field select {
+      min-height: 42px;
+      padding: 8px 10px;
+      color: var(--ink);
+      border-color: #afbfbb;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    .ai-api-field input:focus,
+    .ai-api-field select:focus {
+      border-color: var(--action);
+      outline: 3px solid rgba(165, 65, 10, 0.16);
+      outline-offset: 1px;
+    }
+    .ai-api-note {
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .ai-key-button,
+    .ai-export-button {
+      min-height: 38px;
+      padding: 7px 12px;
+      color: var(--ink-blue);
+      border-color: #91b8b2;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    .ai-key-button:hover,
+    .ai-export-button:hover { background: #edf6f3; }
+    #ai-api-save,
+    .ai-run-button {
+      color: white;
+      background: var(--action);
+      border-color: var(--action);
+    }
+    #ai-api-save:hover,
+    .ai-run-button:hover { background: var(--action-deep); }
+    .ai-run-button {
+      min-height: 42px;
+      padding: 9px 17px;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    .ai-api-save-row { justify-content: flex-start; }
+    .ai-saved-key {
+      color: var(--ink-blue);
+      background: #e8f3ef;
+      border: 1px solid #afd0c8;
+      border-radius: 7px;
+      font-size: 12px;
+    }
+    .ai-saved-key code {
+      font-family: var(--instrument-data);
+      font-variant-numeric: tabular-nums;
+    }
+    .ai-status-text {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .ai-api-spinner { border-color: #cbded9; border-top-color: var(--action); }
+    .ai-summary-card,
+    .ai-list-card,
+    .ai-verdict {
+      background: white;
+      border-color: var(--line);
+      border-radius: 10px;
+    }
+    .ai-result h3 { font-size: 12px; }
+    .ai-improvement {
+      border-color: var(--line);
+      border-top: 3px solid #d8a27d;
+      border-radius: 8px;
+    }
+    .ai-improvement p { font-size: 12px; }
+    .ai-lint-ref { font-size: 11px; }
+    .ai-verdict {
+      background: #e8f3ef;
+      border: 1px solid #afd0c8;
+    }
+    .ai-warnings { font-size: 11.5px; }
+    .topology {
+      background: #f8faf8;
+      border-color: var(--line);
+      border-radius: 10px;
+    }
+    .topology-tooltip {
+      background: var(--ink);
+      border-radius: 7px;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
+      font-size: 11px;
+    }
+    .topology-legend,
+    .privacy {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    @media (max-width: 760px) {
+      .page { padding: 16px 14px 30px; }
+      .masthead { padding: 27px 24px 25px; }
+      .masthead::after { right: -110px; }
+      .result-header,
+      .visual-header,
+      .result-body,
+      .visual-body { padding-left: 17px; padding-right: 17px; }
+      .field { border-bottom: 1px solid var(--line); }
+      .visual-header h2,
+      .result h2 { font-size: 22px; }
+      .lint-card .visual-header h2 { font-size: 27px; }
+    }
+    @media (max-width: 560px) {
+      .masthead { align-items: flex-start; flex-direction: column; gap: 15px; }
+      h1 { font-size: 2.55rem; }
+      .field-grid { grid-template-columns: 1fr; }
+      .field,
+      .field:nth-child(odd) { border-right: 0; }
+      .field.wide { grid-column: auto; }
+      .drop-zone { min-height: 225px; padding: 27px 16px; }
+      .drop-title { font-size: 22px; }
+      .visual-note { font-size: 12px; }
+      .lint-no-ai { font-size: 13px; }
+      .lint-why { font-size: 11px; }
+      .budget-chart { height: 300px; }
+      .ai-controls { align-items: flex-start; }
+      .ai-status-text { flex-basis: 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .drop-zone,
+      .ai-api-spinner { transition: none; animation: none; }
+    }
   </style>
 </head>
 <body>
   <main class="page">
     <header class="masthead">
       <div>
-        <p class="eyebrow">nnviz · local config inspector</p>
         <h1>模型结构查看器</h1>
         <p class="lede">读取本地 <code>config.json</code>，查看 Transformer 结构字段，并按常见 GPT-2 架构假设估算参数构成。</p>
       </div>
@@ -679,7 +1144,6 @@
     <section id="result" class="card result" aria-live="polite" hidden>
       <div class="result-header">
         <div>
-          <p class="result-kicker">Configuration loaded</p>
           <h2 id="result-model">模型配置</h2>
         </div>
         <span id="source-file" class="source-file"></span>
@@ -694,7 +1158,6 @@
       <section class="card visual-card" aria-label="参数预算图">
         <div class="visual-header">
           <div>
-            <p class="visual-kicker">Estimated allocation</p>
             <h2>参数预算</h2>
             <p class="visual-note">按配置估算模块级参数规模，并在提供 safetensors 时对照文件头中的实测张量参数。</p>
           </div>
@@ -719,7 +1182,6 @@
       <section class="card visual-card lint-card" aria-label="Architecture Lint">
         <div class="visual-header">
           <div>
-            <p class="visual-kicker">Modern architecture checks</p>
             <h2>Architecture Lint</h2>
             <p class="visual-note">基于 config 与已解析 safetensors 张量名的确定性检查，不调用 LLM，也不修改配置。</p>
           </div>
@@ -741,7 +1203,6 @@
       <section class="card visual-card" id="ai-analysis-panel" aria-label="AI 分析">
         <div class="visual-header">
           <div>
-            <p class="visual-kicker">Optional API-powered review</p>
             <h2>AI 分析</h2>
             <p class="visual-note">使用你自己的 API key，根据上方 Architecture Lint 与结构证据生成建议；不会自动修改配置。</p>
           </div>
@@ -796,7 +1257,6 @@
       <section class="card visual-card" aria-label="模型结构拓扑">
         <div class="visual-header">
           <div>
-            <p class="visual-kicker">Dataflow overview</p>
             <h2>结构拓扑</h2>
             <p class="visual-note">每个 Block 包含 Attention 与 MLP；悬停或聚焦 Block 可查看该层估算参数。</p>
           </div>
