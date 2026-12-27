@@ -4,19 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <!--
-    WebLLM CDN verified 2026-12-27:
-      https://esm.run/@mlc-ai/web-llm@0.2.89
-      -> https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm
-    Selected prebuilt model: Llama-3.2-1B-Instruct-q4f16_1-MLC
-    Its wasm library is rewritten to the pinned jsDelivr GitHub mirror below;
-    model weights remain on huggingface.co.
-    E2 note: openai-compatible endpoints are user supplied at runtime. CSP meta
-    policies cannot be safely loosened after enforcement, so connect-src allows
-    HTTPS only. The page sends the key only to the explicitly selected endpoint.
-  -->
+  <!-- Plotly is the only external script. User API calls require HTTPS. -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.plot.ly https://esm.run https://cdn.jsdelivr.net; img-src data: blob:; connect-src https:">
+        content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' https://cdn.plot.ly; img-src data: blob:; connect-src https:">
   <title>nnviz · 模型结构查看器</title>
   <link rel="icon" href="data:,">
   <style>
@@ -338,20 +328,40 @@
     .lint-fail td:first-child { box-shadow: inset 3px 0 0 var(--vermillion); }
     .lint-neutral td:first-child { box-shadow: inset 3px 0 0 var(--orange); }
     .lint-note { line-height: 1.45; }
+    .visual-card.lint-card {
+      border: 2px solid #8ec3dc;
+      box-shadow: 0 7px 24px rgba(0, 114, 178, 0.1);
+    }
+    .lint-card .visual-header {
+      padding: 19px 19px 14px;
+      background: #f3fafd;
+    }
+    .lint-card .visual-header h2 { font-size: 24px; }
+    .lint-card .visual-note { max-width: 720px; font-size: 12px; }
+    .lint-no-ai {
+      margin: 0 0 11px;
+      padding: 9px 11px;
+      color: #17384d;
+      background: #eaf5fa;
+      border-left: 4px solid var(--blue);
+      border-radius: 5px;
+      font-size: 13px;
+      font-weight: 800;
+    }
+    .lint-why {
+      display: block;
+      margin-top: 6px;
+      padding-top: 5px;
+      color: #7b3f00;
+      border-top: 1px dashed #d8c6ae;
+      font-size: 10px;
+    }
     .ai-controls {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
       gap: 10px;
     }
-    .ai-engine-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 11px;
-    }
-    .ai-engine-row label { font-size: 11px; font-weight: 800; }
-    .ai-engine-select,
     .ai-api-field input,
     .ai-api-field select {
       min-height: 34px;
@@ -370,7 +380,7 @@
     }
     .ai-api-grid {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: 1fr;
       gap: 9px;
     }
     .ai-api-field { display: grid; gap: 4px; }
@@ -379,6 +389,36 @@
     .ai-api-field input,
     .ai-api-field select { width: 100%; }
     .ai-api-note { margin: 8px 0 0; color: var(--muted); font-size: 9px; }
+    .ai-api-save-row { display: flex; align-items: center; gap: 9px; }
+    .ai-key-entry { display: flex; gap: 7px; }
+    .ai-key-entry input { flex: 1 1 auto; min-width: 0; }
+    .ai-key-button {
+      padding: 6px 10px;
+      color: var(--ink-blue);
+      background: white;
+      border: 1px solid #96bfd4;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .ai-key-button:hover { background: #edf7fb; }
+    .ai-saved-key {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      grid-column: 1 / -1;
+      gap: 8px;
+      padding: 8px 10px;
+      color: #29475b;
+      background: #eef5f9;
+      border: 1px solid #d1e2eb;
+      border-radius: 6px;
+      font-size: 11px;
+    }
+    .ai-saved-key code { font-family: Consolas, "Courier New", monospace; font-weight: 700; }
+    .ai-saved-key-actions { display: inline-flex; gap: 6px; margin-left: auto; }
     .ai-run-button {
       padding: 8px 15px;
       color: white;
@@ -396,41 +436,16 @@
     }
     .ai-status-text { color: var(--muted); font-size: 11px; }
     .ai-status-text.error { color: var(--danger); font-weight: 700; }
-    .ai-loading {
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      margin-top: 12px;
-      padding: 10px 11px;
-      background: #f5f9fb;
-      border: 1px solid #dbe7ee;
-      border-radius: 7px;
-    }
-    .ai-spinner {
-      flex: 0 0 auto;
+    .ai-api-spinner {
+      display: inline-block;
       width: 20px;
       height: 20px;
       border: 2px solid #c9dce7;
       border-top-color: var(--blue);
       border-radius: 50%;
-      animation: nnviz-spin 0.8s linear infinite;
+      animation: nnviz-api-spin 0.8s linear infinite;
     }
-    @keyframes nnviz-spin { to { transform: rotate(360deg); } }
-    .ai-loading-copy { flex: 1 1 auto; min-width: 0; }
-    .ai-loading-title { margin: 0 0 5px; font-size: 11px; font-weight: 700; }
-    .ai-progress {
-      display: block;
-      width: 100%;
-      height: 9px;
-      accent-color: var(--blue);
-    }
-    .ai-progress-detail {
-      min-height: 16px;
-      margin: 3px 0 0;
-      color: var(--muted);
-      font-size: 9px;
-      overflow-wrap: anywhere;
-    }
+    @keyframes nnviz-api-spin { to { transform: rotate(360deg); } }
     .ai-result { display: grid; gap: 11px; margin-top: 13px; }
     .ai-summary-card,
     .ai-list-card,
@@ -701,7 +716,7 @@
         </div>
       </section>
 
-      <section class="card visual-card" aria-label="Architecture Lint">
+      <section class="card visual-card lint-card" aria-label="Architecture Lint">
         <div class="visual-header">
           <div>
             <p class="visual-kicker">Modern architecture checks</p>
@@ -711,6 +726,7 @@
           <span id="lint-summary" class="lint-summary">通过 0/6，未通过 0/6</span>
         </div>
         <div class="visual-body">
+          <p class="lint-no-ai">以下建议不需要任何 AI，基于架构规则直接生成。</p>
           <div class="lint-table-wrap">
             <table class="lint-table">
               <thead>
@@ -725,59 +741,47 @@
       <section class="card visual-card" id="ai-analysis-panel" aria-label="AI 分析">
         <div class="visual-header">
           <div>
-            <p class="visual-kicker">Local WebGPU inference</p>
+            <p class="visual-kicker">Optional API-powered review</p>
             <h2>AI 分析</h2>
-            <p class="visual-note">使用浏览器内 WebLLM 或用户自选 API，根据同一份结构化证据生成架构建议；不会自动修改配置。</p>
+            <p class="visual-note">使用你自己的 API key，根据上方 Architecture Lint 与结构证据生成建议；不会自动修改配置。</p>
           </div>
-          <span class="local-badge">WEBLLM · LOCAL</span>
+          <span class="local-badge">BYOK · API</span>
         </div>
         <div class="visual-body">
-          <div class="ai-engine-row">
-            <label for="ai-engine-select">分析引擎</label>
-            <select id="ai-engine-select" class="ai-engine-select">
-              <option value="webllm">WebLLM（免费）</option>
-              <option value="api">我的 API</option>
-            </select>
-          </div>
-
-          <div id="ai-api-settings" class="ai-api-settings" hidden>
-            <div class="ai-api-grid">
-              <label class="ai-api-field">
-                <span>Provider</span>
-                <select id="ai-api-provider">
-                  <option value="openai">openai</option>
-                  <option value="anthropic">anthropic</option>
-                  <option value="openai-compatible">openai-compatible</option>
-                </select>
-              </label>
-              <label class="ai-api-field">
-                <span>模型 ID</span>
-                <input id="ai-api-model" type="text" value="gpt-4o-mini" autocomplete="off">
-              </label>
-              <label class="ai-api-field wide">
-                <span>API key</span>
-                <input id="ai-api-key" type="password" autocomplete="off" placeholder="仅保存在当前浏览器 localStorage">
-              </label>
-              <label id="ai-api-endpoint-field" class="ai-api-field wide" hidden>
-                <span>自定义 endpoint（HTTPS，完整 chat completions URL）</span>
-                <input id="ai-api-endpoint" type="url" placeholder="https://example.com/v1/chat/completions" autocomplete="off">
-              </label>
+          <div id="ai-api-settings" class="ai-api-settings">
+            <div id="ai-api-expanded">
+              <div class="ai-api-grid">
+                <label class="ai-api-field">
+                  <span>Base URL</span>
+                  <input id="ai-api-base-url" type="url" placeholder="https://api.deepseek.com/v1" autocomplete="off">
+                </label>
+                <label class="ai-api-field">
+                  <span>模型</span>
+                  <input id="ai-api-model" type="text" placeholder="deepseek-chat" autocomplete="off">
+                </label>
+                <label class="ai-api-field">
+                  <span>API key</span>
+                  <input id="ai-api-key" type="password" autocomplete="off">
+                  <small class="ai-api-note">仅保存在当前浏览器 localStorage</small>
+                </label>
+                <div class="ai-api-save-row">
+                  <button id="ai-api-save" class="ai-key-button" type="button">保存</button>
+                </div>
+              </div>
             </div>
-            <p class="ai-api-note">key 仅保存在 localStorage 的 <code>nnviz_api_key</code>，并且只在点击分析时发送到所选 provider endpoint。</p>
+            <div id="ai-api-collapsed" class="ai-saved-key" hidden>
+              <span id="ai-api-summary"></span>
+              <span class="ai-saved-key-actions">
+                <button id="ai-api-change" class="ai-key-button" type="button">更改</button>
+                <button id="ai-api-clear" class="ai-key-button" type="button">清除</button>
+              </span>
+            </div>
           </div>
 
           <div class="ai-controls">
             <button id="ai-analyze-button" class="ai-run-button" type="button">AI 分析</button>
-            <span id="ai-status-text" class="ai-status-text" role="status">点击按钮后首次会下载并缓存模型</span>
-          </div>
-
-          <div id="ai-loading" class="ai-loading" hidden>
-            <span class="ai-spinner" aria-hidden="true"></span>
-            <div class="ai-loading-copy">
-              <p id="ai-loading-title" class="ai-loading-title">正在加载模型…</p>
-              <progress id="ai-progress" class="ai-progress" max="100" value="0"></progress>
-              <p id="ai-progress-detail" class="ai-progress-detail"></p>
-            </div>
+            <span id="ai-api-spinner" class="ai-api-spinner" aria-hidden="true" hidden></span>
+            <span id="ai-status-text" class="ai-status-text" role="status">填写 Base URL、模型和 API key；Architecture Lint 无需配置</span>
           </div>
 
           <div id="ai-result" class="ai-result" hidden></div>
@@ -842,32 +846,24 @@
       const lintRows = byId("lint-rows");
       const aiAnalyzeButton = byId("ai-analyze-button");
       const aiStatusText = byId("ai-status-text");
-      const aiLoading = byId("ai-loading");
-      const aiLoadingTitle = byId("ai-loading-title");
-      const aiProgress = byId("ai-progress");
-      const aiProgressDetail = byId("ai-progress-detail");
+      const aiAPISpinner = byId("ai-api-spinner");
       const aiResult = byId("ai-result");
       const aiWarnings = byId("ai-warnings");
-      const aiEngineSelect = byId("ai-engine-select");
       const aiAPISettings = byId("ai-api-settings");
-      const aiAPIProvider = byId("ai-api-provider");
+      const aiAPIExpanded = byId("ai-api-expanded");
+      const aiAPICollapsed = byId("ai-api-collapsed");
+      const aiAPISummary = byId("ai-api-summary");
+      const aiAPIBaseURL = byId("ai-api-base-url");
       const aiAPIModel = byId("ai-api-model");
       const aiAPIKey = byId("ai-api-key");
-      const aiAPIEndpointField = byId("ai-api-endpoint-field");
-      const aiAPIEndpoint = byId("ai-api-endpoint");
+      const aiAPISave = byId("ai-api-save");
+      const aiAPIChange = byId("ai-api-change");
+      const aiAPIClear = byId("ai-api-clear");
       const aiExportActions = byId("ai-export-actions");
       const aiExportMarkdown = byId("ai-export-markdown");
       const aiExportHtml = byId("ai-export-html");
 
       let dragDepth = 0;
-      // Verified 2026-12-27: https://esm.run/@mlc-ai/web-llm@0.2.89 redirects to
-      // https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm.
-      // Selected from prebuiltAppConfig: Llama-3.2-1B-Instruct-q4f16_1-MLC.
-      const WEBLLM_CDN_URL = "https://esm.run/@mlc-ai/web-llm@0.2.89";
-      const AI_MODEL_ID = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
-      let webLLMModulePromise = null;
-      let activeAIEngine = null;
-      let activeAIEngineModel = null;
       let currentAIEvidence = null;
       let currentLintResults = [];
       let aiBusy = false;
@@ -1308,7 +1304,8 @@
           ].join("；"),
           note: ropePass
             ? "已检测到 RoPE 相关配置。"
-            : "将 learned positional embedding 替换为 RoPE（旋转位置编码），提升长序列外推能力"
+            : "将 learned positional embedding 替换为 RoPE（旋转位置编码），提升长序列外推能力",
+          why: "RoPE 通过相对位置旋转改善长度外推，让模型在超过训练长度的序列上通常更稳定。"
         });
 
         const queryHeadsRaw = raw.num_attention_heads ?? raw.num_heads ?? raw.n_head ?? config.nHeads;
@@ -1327,7 +1324,8 @@
             : `num_key_value_heads=${kvHeads}；query heads=${queryHeads || "未知"}`,
           note: usesGqa
             ? "KV heads 少于 query heads，已采用 GQA 或 MQA。"
-            : "使用 GQA（例如 num_key_value_heads = num_heads / 4），KV cache 显存可降低约 75%"
+            : "使用 GQA（例如 num_key_value_heads = num_heads / 4），KV cache 显存可降低约 75%",
+          why: "减少 KV heads 可显著降低长上下文推理时 KV cache 的显存占用和带宽。"
         });
 
         const activationRaw = raw.hidden_act ?? raw.activation_function;
@@ -1341,7 +1339,8 @@
           current: activation ? `activation=${activation}` : "hidden_act / activation_function 未设置",
           note: activationPass
             ? "当前激活函数属于现代化 gated/平滑激活候选。"
-            : "将 GELU 换为 SwiGLU（需配合 gated MLP 结构），在相同参数量下通常提升 1-2 个点"
+            : "将 GELU 换为 SwiGLU（需配合 gated MLP 结构），在相同参数量下通常提升 1-2 个点",
+          why: "更合适的平滑或门控激活通常能改善优化稳定性与同参数量下的表达能力。"
         });
 
         const rmsTensors = tensorNames.filter((name) => {
@@ -1375,7 +1374,8 @@
           current: normCurrent,
           note: normPass
             ? "已通过 config 字段或 safetensors 张量名确认 RMSNorm。"
-            : "将 LayerNorm 替换为 RMSNorm，去掉均值中心化，可减少 ~10% 归一化计算"
+            : "将 LayerNorm 替换为 RMSNorm，去掉均值中心化，可减少 ~10% 归一化计算",
+          why: "RMSNorm 省去均值中心化，通常可减少归一化计算并简化统计量。"
         });
 
         const embeddingTensors = tensors.filter((tensor) =>
@@ -1425,7 +1425,8 @@
           current: tiedCurrent,
           note: tiedPass
             ? "当前采用权重共享；tie 或 untie 取决于任务与容量权衡，不标记为绝对优劣。"
-            : "当前未采用权重共享；tie 或 untie 取决于任务与容量权衡，不标记为绝对优劣。"
+            : "当前未采用权重共享；tie 或 untie 取决于任务与容量权衡，不标记为绝对优劣。",
+          why: "权重共享会影响参数量、输出头表达能力与内存占用，需要结合目标任务权衡。"
         });
 
         const contextPick = pick(raw, [
@@ -1452,7 +1453,8 @@
           name: "上下文长度",
           status: contextStatus,
           current: contextLength === null ? "未设置" : String(contextLength),
-          note: contextNote
+          note: contextNote,
+          why: "较短的上下文窗口会限制可处理文档长度，并影响长依赖任务的表现。"
         });
         return results;
       }
@@ -1484,6 +1486,12 @@
           const noteCell = document.createElement("td");
           noteCell.className = "lint-note";
           noteCell.textContent = result.note;
+          if (result.status === "fail" && result.why) {
+            const why = document.createElement("span");
+            why.className = "lint-why";
+            why.textContent = `为什么重要：${result.why}`;
+            noteCell.appendChild(why);
+          }
           row.append(nameCell, statusCell, currentCell, noteCell);
           lintRows.appendChild(row);
         }
@@ -1542,18 +1550,8 @@
         aiWarnings.hidden = true;
         aiWarnings.replaceChildren();
         aiExportActions.hidden = true;
-        aiLoading.hidden = true;
-        aiProgress.value = 0;
-        aiProgressDetail.textContent = "";
-        if (aiEngineSelect.value === "api") {
-          setAIStatus("使用自己的 API key；key 仅保存在当前浏览器 localStorage");
-        } else {
-          setAIStatus(
-            activeAIEngine && activeAIEngineModel === AI_MODEL_ID
-              ? "WebLLM 模型已在同会话中加载，点击后可立即分析当前配置"
-              : "点击按钮后首次会下载并缓存模型"
-          );
-        }
+        aiAPISpinner.hidden = true;
+        setAIStatus("填写 Base URL、模型和 API key；Architecture Lint 无需配置");
       }
 
       function parseAIModelJson(content) {
@@ -1706,199 +1704,43 @@
         aiExportActions.hidden = false;
       }
 
-      function prepareWebLLMAppConfig(module) {
-        const prebuilt = module.prebuiltAppConfig;
-        if (!prebuilt || !Array.isArray(prebuilt.model_list)) {
-          throw new Error("WebLLM prebuiltAppConfig 不可用");
-        }
-        const selected = prebuilt.model_list.find((model) => model.model_id === AI_MODEL_ID);
-        if (!selected) {
-          throw new Error(`WebLLM 预置模型不可用：${AI_MODEL_ID}`);
-        }
-        const rawPrefix = "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/";
-        const jsdelivrPrefix = "https://cdn.jsdelivr.net/gh/mlc-ai/binary-mlc-llm-libs@main/";
-        const rewrittenLibrary = selected.model_lib.startsWith(rawPrefix)
-          ? selected.model_lib.replace(rawPrefix, jsdelivrPrefix)
-          : selected.model_lib;
-        if (!rewrittenLibrary.startsWith("https://cdn.jsdelivr.net/")) {
-          throw new Error("WebLLM wasm 库不在允许的 CDN 域内");
-        }
-        return {
-          ...prebuilt,
-          model_list: [{ ...selected, model_lib: rewrittenLibrary }]
-        };
-      }
-
-      async function getWebLLMModule() {
-        if (window.__NNVIZ_WEBLLM_TEST_MODULE__) {
-          return window.__NNVIZ_WEBLLM_TEST_MODULE__;
-        }
-        if (!webLLMModulePromise) {
-          webLLMModulePromise = import(WEBLLM_CDN_URL);
-        }
-        return webLLMModulePromise;
-      }
-
-      async function runWebLLMAnalysis() {
-        if (aiBusy || !currentAIEvidence) return null;
-        aiBusy = true;
-        aiAnalyzeButton.disabled = true;
-        aiResult.hidden = true;
-        aiWarnings.hidden = true;
-
-        if (!navigator.gpu) {
-          aiLoading.hidden = true;
-          setAIStatus("当前浏览器不支持 WebGPU，请使用最新版 Chrome/Edge", true);
-          aiBusy = false;
-          aiAnalyzeButton.disabled = false;
-          return null;
-        }
-
-        aiLoading.hidden = false;
-        aiProgress.value = 0;
-        aiProgressDetail.textContent = "";
-        const engineAlreadyLoaded = activeAIEngine && activeAIEngineModel === AI_MODEL_ID;
-
-        try {
-          let engine = activeAIEngine;
-          if (!engineAlreadyLoaded) {
-            aiProgress.hidden = false;
-            aiLoadingTitle.textContent = "正在下载模型 ~1GB，首次使用需几分钟";
-            setAIStatus("正在初始化 WebLLM 与 WebGPU…");
-            const module = await getWebLLMModule();
-            const appConfig = prepareWebLLMAppConfig(module);
-            engine = await module.CreateMLCEngine(AI_MODEL_ID, {
-              appConfig,
-              initProgressCallback: (report) => {
-                const progress = Number(report?.progress);
-                if (Number.isFinite(progress)) {
-                  aiProgress.value = Math.max(0, Math.min(100, Math.round(progress * 100)));
-                }
-                aiProgressDetail.textContent = typeof report?.text === "string"
-                  ? report.text
-                  : "正在加载模型文件…";
-                aiLoadingTitle.textContent = "正在下载模型 ~1GB，首次使用需几分钟";
-              }
-            });
-            activeAIEngine = engine;
-            activeAIEngineModel = AI_MODEL_ID;
-          } else {
-            aiProgress.hidden = true;
-            aiLoadingTitle.textContent = "使用同会话缓存，正在生成 AI 分析…";
-            aiProgressDetail.textContent = `${AI_MODEL_ID} 已加载，无需再次下载`;
-            setAIStatus("模型已缓存，跳过下载，正在生成分析…");
-          }
-
-          if (engineAlreadyLoaded) {
-            aiProgress.hidden = true;
-            aiLoadingTitle.textContent = "模型已缓存，正在生成 AI 分析…";
-            aiProgressDetail.textContent = `${AI_MODEL_ID} 已加载，无需再次下载`;
-          } else {
-            aiProgress.hidden = false;
-            aiProgress.value = 100;
-            aiLoadingTitle.textContent = "模型已就绪，正在生成 AI 分析…";
-            aiProgressDetail.textContent = `${AI_MODEL_ID} · WebGPU · JSON schema`;
-          }
-          setAIStatus("正在生成证据约束分析…");
-          const completion = await engine.chat.completions.create({
-            messages: [
-              { role: "system", content: AI_SYSTEM_PROMPT },
-              { role: "user", content: JSON.stringify(currentAIEvidence, null, 2) }
-            ],
-            temperature: 0.15,
-            max_tokens: 1000
-          });
-          const content = completion?.choices?.[0]?.message?.content;
-          const payload = parseAIModelJson(content);
-          const analysis = validateAIAnalysis(payload, currentAIEvidence);
-          renderAIAnalysis(analysis, `WebLLM · ${AI_MODEL_ID}`);
-          setAIStatus(`AI 分析完成 · ${AI_MODEL_ID}`);
-          return analysis;
-        } catch (error) {
-          aiResult.hidden = true;
-          setAIStatus(`AI 分析失败：${String(error?.message || error)}`, true);
-          return null;
-        } finally {
-          aiLoading.hidden = true;
-          aiProgress.hidden = true;
-          aiBusy = false;
-          aiAnalyzeButton.disabled = false;
-        }
-      }
-
       function resolveAPIRequestConfig() {
-        const provider = aiAPIProvider.value;
+        const enteredBaseURL = aiAPIBaseURL.value.trim();
         const model = aiAPIModel.value.trim();
         const apiKey = aiAPIKey.value.trim();
+        if (!enteredBaseURL) throw new Error("请输入 Base URL");
         if (!model) throw new Error("请输入模型 ID");
         if (!apiKey) throw new Error("请输入 API key");
-
-        let endpoint;
-        if (provider === "openai") {
-          endpoint = "https://api.openai.com/v1/chat/completions";
-        } else if (provider === "anthropic") {
-          endpoint = "https://api.anthropic.com/v1/messages";
-        } else if (provider === "openai-compatible") {
-          const entered = aiAPIEndpoint.value.trim();
-          if (!entered) throw new Error("请输入 openai-compatible endpoint");
-          let parsed;
-          try {
-            parsed = new URL(entered);
-          } catch {
-            throw new Error("自定义 endpoint 不是有效 URL");
-          }
-          if (parsed.protocol !== "https:") {
-            throw new Error("自定义 endpoint 必须使用 HTTPS");
-          }
-          endpoint = parsed.href;
-          if (parsed.pathname.endsWith("/v1") || parsed.pathname.endsWith("/v1/")) {
-            endpoint = `${parsed.href.replace(/\/$/, "")}/chat/completions`;
-          }
-        } else {
-          throw new Error(`不支持的 provider：${provider}`);
+        let parsed;
+        try {
+          parsed = new URL(enteredBaseURL);
+        } catch {
+          throw new Error("Base URL 不是有效 URL");
         }
-        return { provider, model, apiKey, endpoint };
+        if (parsed.protocol !== "https:") {
+          throw new Error("Base URL 必须使用 HTTPS");
+        }
+        const baseUrl = enteredBaseURL.replace(/\/+$/, "");
+        const endpoint = baseUrl.endsWith("/chat/completions")
+          ? baseUrl
+          : `${baseUrl}/chat/completions`;
+        return { baseUrl, host: parsed.host, model, apiKey, endpoint };
       }
 
       async function callAPIForAnalysis(requestConfig, evidence) {
-        const { provider, model, apiKey, endpoint } = requestConfig;
-        let headers;
-        let body;
-        if (provider === "anthropic") {
-          headers = {
-            "content-type": "application/json",
-            "x-api-key": apiKey,
-            "anthropic-version": "2023-06-01",
-            "anthropic-dangerous-direct-browser-access": "true"
-          };
-          body = {
-            model,
-            max_tokens: 1000,
-            temperature: 0.15,
-            system: AI_SYSTEM_PROMPT,
-            messages: [{
-              role: "user",
-              content: JSON.stringify(evidence, null, 2)
-            }]
-          };
-        } else {
-          headers = {
-            "content-type": "application/json",
-            "Authorization": `Bearer ${apiKey}`
-          };
-          body = {
-            model,
-            temperature: 0.15,
-            max_tokens: 1000,
-            messages: [
-              { role: "system", content: AI_SYSTEM_PROMPT },
-              { role: "user", content: JSON.stringify(evidence, null, 2) }
-            ]
-          };
-          if (provider === "openai") {
-            body.response_format = { type: "json_object" };
-          }
-        }
+        const { model, apiKey, endpoint } = requestConfig;
+        const headers = {
+          "content-type": "application/json",
+          "Authorization": `Bearer ${apiKey}`
+        };
+        const body = {
+          model,
+          messages: [
+            { role: "system", content: AI_SYSTEM_PROMPT },
+            { role: "user", content: JSON.stringify(evidence, null, 2) }
+          ],
+          temperature: 0
+        };
 
         const response = await fetch(endpoint, {
           method: "POST",
@@ -1922,14 +1764,8 @@
         if (!responseJson) {
           throw new Error("API 响应不是有效 JSON");
         }
-        if (provider === "anthropic") {
-          if (!Array.isArray(responseJson.content)) {
-            throw new Error("Anthropic 响应缺少 content");
-          }
-          return responseJson.content
-            .filter((block) => block?.type === "text" && typeof block.text === "string")
-            .map((block) => block.text)
-            .join("");
+        if (!Array.isArray(responseJson.choices)) {
+          throw new Error("返回格式不是 OpenAI 兼容格式，请确认 Base URL 和模型");
         }
         const content = responseJson?.choices?.[0]?.message?.content;
         if (typeof content === "string") return content;
@@ -1942,88 +1778,81 @@
         throw new Error("OpenAI-compatible 响应缺少 message.content");
       }
 
+      function persistAPIConfig(requestConfig) {
+        aiAPIBaseURL.value = requestConfig.baseUrl;
+        aiAPIModel.value = requestConfig.model;
+        aiAPIKey.value = requestConfig.apiKey;
+        try {
+          localStorage.setItem("nnviz_api_base_url", requestConfig.baseUrl);
+          localStorage.setItem("nnviz_api_model", requestConfig.model);
+          localStorage.setItem("nnviz_api_key", requestConfig.apiKey);
+        } catch {
+          // Configuration remains available for this page session.
+        }
+      }
+
+      function collapseAPIConfig(requestConfig) {
+        aiAPISummary.textContent = `${requestConfig.model} · ${requestConfig.host} · sk-***${requestConfig.apiKey.slice(-4)}`;
+        aiAPIExpanded.hidden = true;
+        aiAPICollapsed.hidden = false;
+      }
+
+      function expandAPIConfig() {
+        aiAPICollapsed.hidden = true;
+        aiAPIExpanded.hidden = false;
+      }
+
       async function runAPIAnalysis() {
         if (aiBusy || !currentAIEvidence) return null;
+        if (!aiAPIBaseURL.value.trim() || !aiAPIModel.value.trim() || !aiAPIKey.value.trim()) {
+          setAIStatus(
+            "AI 分析需要 API 配置。Architecture Lint 不需要任何配置，已给出当前模型的改进点。"
+          );
+          return null;
+        }
+
         aiBusy = true;
         aiAnalyzeButton.disabled = true;
         aiResult.hidden = true;
         aiWarnings.hidden = true;
         aiExportActions.hidden = true;
-        aiLoading.hidden = false;
-        aiProgress.hidden = true;
-        aiLoadingTitle.textContent = "正在调用 API 生成 AI 分析…";
-        aiProgressDetail.textContent = "";
+        aiAPISpinner.hidden = false;
 
         let analysis = null;
         let failure = null;
         let requestConfig = null;
         try {
           requestConfig = resolveAPIRequestConfig();
-          aiLoadingTitle.textContent = `正在请求 ${requestConfig.provider} · ${requestConfig.model}`;
-          aiProgressDetail.textContent = requestConfig.endpoint;
-          setAIStatus(`正在调用 ${requestConfig.provider} API…`);
+          setAIStatus(`正在调用 ${requestConfig.model} · ${requestConfig.host}…`);
           const content = await callAPIForAnalysis(requestConfig, currentAIEvidence);
           const payload = parseAIModelJson(content);
           analysis = validateAIAnalysis(payload, currentAIEvidence);
+          persistAPIConfig(requestConfig);
+          collapseAPIConfig(requestConfig);
           renderAIAnalysis(
             analysis,
-            `API · ${requestConfig.provider} · ${requestConfig.model}`
+            `API · ${requestConfig.model} · ${requestConfig.host}`
           );
-          setAIStatus(`AI 分析完成 · ${requestConfig.provider} · ${requestConfig.model}`);
+          setAIStatus(`AI 分析完成 · ${requestConfig.model} · ${requestConfig.host}`);
         } catch (error) {
           failure = error;
         } finally {
-          aiLoading.hidden = true;
-          aiProgress.hidden = true;
+          aiAPISpinner.hidden = true;
           aiBusy = false;
           aiAnalyzeButton.disabled = false;
         }
 
         if (failure) {
-          const message = String(failure?.message || failure);
-          if (navigator.gpu) {
-            setAIStatus(`API 调用失败，自动降级到 WebLLM：${message}`);
-            return runWebLLMAnalysis();
-          }
           aiResult.hidden = true;
           aiExportActions.hidden = true;
-          setAIStatus(`API 调用失败：${message}`, true);
+          setAIStatus(`API 调用失败：${String(failure?.message || failure)}`, true);
           return null;
         }
         return analysis;
       }
 
       async function runAIAnalysis() {
-        if (aiEngineSelect.value === "api") return runAPIAnalysis();
-        return runWebLLMAnalysis();
-      }
-
-      function syncAIEngineUI() {
-        const apiMode = aiEngineSelect.value === "api";
-        aiAPISettings.hidden = !apiMode;
-        if (!aiBusy) {
-          if (apiMode) {
-            setAIStatus("使用自己的 API key；key 仅保存在当前浏览器 localStorage");
-          } else {
-            setAIStatus(
-              activeAIEngine && activeAIEngineModel === AI_MODEL_ID
-                ? "WebLLM 模型已在同会话中加载，点击后可立即分析当前配置"
-                : "点击按钮后首次会下载并缓存模型"
-            );
-          }
-        }
-      }
-
-      function syncAPIProviderUI() {
-        const compatible = aiAPIProvider.value === "openai-compatible";
-        aiAPIEndpointField.hidden = !compatible;
-        if (aiAPIProvider.value === "openai") {
-          aiAPIModel.value = "gpt-4o-mini";
-        } else if (aiAPIProvider.value === "anthropic") {
-          aiAPIModel.value = "claude-3-5-haiku-latest";
-        } else if (!aiAPIModel.value.trim() || aiAPIModel.value === "claude-3-5-haiku-latest") {
-          aiAPIModel.value = "gpt-4o-mini";
-        }
+        return runAPIAnalysis();
       }
 
       function escapeHTML(value) {
@@ -2109,7 +1938,10 @@
         const lintHTML = snapshot.lint.map((item) => {
           const icon = item.status === "pass" ? "✅" : item.status === "fail" ? "❌" : "⚠️";
           const label = item.status === "pass" ? "通过" : item.status === "fail" ? "未通过" : "提示";
-          return `<tr class="lint-${item.status}"><td>${escapeHTML(item.name)}</td><td>${icon} ${label}</td><td>${escapeHTML(item.current)}</td><td>${escapeHTML(item.note)}</td></tr>`;
+          const why = item.status === "fail" && item.why
+            ? `<div class="why"><b>为什么重要：</b>${escapeHTML(item.why)}</div>`
+            : "";
+          return `<tr class="lint-${item.status}"><td>${escapeHTML(item.name)}</td><td>${icon} ${label}</td><td>${escapeHTML(item.current)}</td><td>${escapeHTML(item.note)}${why}</td></tr>`;
         }).join("");
         const strengthsHTML = analysis.strengths.map((item) => `<li>${escapeHTML(item)}</li>`).join("");
         const improvementsHTML = analysis.improvements.map((item) => `
@@ -2131,7 +1963,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHTML(title)}</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#20252b;font-family:Arial,"Microsoft YaHei",sans-serif;font-size:14px;line-height:1.5}main{width:min(1120px,100%);margin:auto;padding:28px 20px 40px}h1{margin:0 0 4px;font-size:32px}h2{margin:0 0 10px;font-size:19px}.meta{color:#5d6670;margin-bottom:18px}.card{background:white;border:1px solid #d9e0e6;border-radius:9px;padding:16px;margin:14px 0;break-inside:avoid}.fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.field{padding:9px;background:#f7f9fa;border:1px solid #e2e7eb;border-radius:6px}.field span,.field small{display:block;color:#5d6670;font-size:10px}.field strong{display:block;font-size:15px}.chart{display:block;width:100%;height:auto}.topology-frame{overflow-x:auto}.topology-svg{display:block;min-width:900px;width:100%;height:auto}.topology-svg .topology-arrow{stroke:#7b8a96;stroke-width:1.35;fill:none;marker-end:url(#topology-arrowhead)}table{width:100%;border-collapse:collapse}th,td{padding:8px 9px;border-bottom:1px solid #e2e7eb;text-align:left;vertical-align:top}th{color:#5d6670;background:#f6f8f9;font-size:10px;text-transform:uppercase}.lint-pass td:first-child{box-shadow:inset 3px 0 #009e73}.lint-fail td:first-child{box-shadow:inset 3px 0 #d55e00}.lint-neutral td:first-child{box-shadow:inset 3px 0 #e69f00}.summary{background:#fafcfd;border:1px solid #dfe7ec;border-radius:7px;padding:12px}.improvements{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.improvement{padding:11px;border:1px solid #dce5ea;border-left:3px solid #e69f00;border-radius:6px}.improvement h3{margin:0 0 6px;font-size:14px}.improvement p{margin:3px 0;font-size:11px}.improvement code,.ref{font-size:9px;color:#29475b}.verdict{margin-top:10px;padding:12px;background:#eef7fb;border-left:4px solid #0072b2;border-radius:6px;font-weight:700}.warning{padding:9px;background:#fff5e4;border:1px solid #efd3a5;border-radius:6px;font-size:11px}@media(max-width:760px){.fields,.improvements{grid-template-columns:1fr}}@media print{body{background:white}main{padding:0}}
+*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#20252b;font-family:Arial,"Microsoft YaHei",sans-serif;font-size:14px;line-height:1.5}main{width:min(1120px,100%);margin:auto;padding:28px 20px 40px}h1{margin:0 0 4px;font-size:32px}h2{margin:0 0 10px;font-size:19px}.meta{color:#5d6670;margin-bottom:18px}.card{background:white;border:1px solid #d9e0e6;border-radius:9px;padding:16px;margin:14px 0;break-inside:avoid}.fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.field{padding:9px;background:#f7f9fa;border:1px solid #e2e7eb;border-radius:6px}.field span,.field small{display:block;color:#5d6670;font-size:10px}.field strong{display:block;font-size:15px}.chart{display:block;width:100%;height:auto}.topology-frame{overflow-x:auto}.topology-svg{display:block;min-width:900px;width:100%;height:auto}.topology-svg .topology-arrow{stroke:#7b8a96;stroke-width:1.35;fill:none;marker-end:url(#topology-arrowhead)}table{width:100%;border-collapse:collapse}th,td{padding:8px 9px;border-bottom:1px solid #e2e7eb;text-align:left;vertical-align:top}th{color:#5d6670;background:#f6f8f9;font-size:10px;text-transform:uppercase}.lint-pass td:first-child{box-shadow:inset 3px 0 #009e73}.lint-fail td:first-child{box-shadow:inset 3px 0 #d55e00}.lint-neutral td:first-child{box-shadow:inset 3px 0 #e69f00}.why{margin-top:5px;color:#7b3f00;font-size:10px}.summary{background:#fafcfd;border:1px solid #dfe7ec;border-radius:7px;padding:12px}.improvements{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.improvement{padding:11px;border:1px solid #dce5ea;border-left:3px solid #e69f00;border-radius:6px}.improvement h3{margin:0 0 6px;font-size:14px}.improvement p{margin:3px 0;font-size:11px}.improvement code,.ref{font-size:9px;color:#29475b}.verdict{margin-top:10px;padding:12px;background:#eef7fb;border-left:4px solid #0072b2;border-radius:6px;font-weight:700}.warning{padding:9px;background:#fff5e4;border:1px solid #efd3a5;border-radius:6px;font-size:11px}@media(max-width:760px){.fields,.improvements{grid-template-columns:1fr}}@media print{body{background:white}main{padding:0}}
 </style>
 </head>
 <body>
@@ -3054,18 +2886,36 @@
         folderInput.click();
       });
       aiAnalyzeButton.addEventListener("click", runAIAnalysis);
-      aiEngineSelect.addEventListener("change", syncAIEngineUI);
-      aiAPIProvider.addEventListener("change", syncAPIProviderUI);
-      aiAPIKey.addEventListener("input", () => {
+      aiAPISave.addEventListener("click", () => {
         try {
-          if (aiAPIKey.value) {
-            localStorage.setItem("nnviz_api_key", aiAPIKey.value);
-          } else {
-            localStorage.removeItem("nnviz_api_key");
-          }
-        } catch {
-          // Storage can be unavailable in hardened/private browser contexts.
+          const requestConfig = resolveAPIRequestConfig();
+          persistAPIConfig(requestConfig);
+          collapseAPIConfig(requestConfig);
+          setAIStatus(`API 配置已保存 · ${requestConfig.model} · ${requestConfig.host}`);
+        } catch (error) {
+          setAIStatus(String(error?.message || error), true);
         }
+      });
+      aiAPIChange.addEventListener("click", () => {
+        expandAPIConfig();
+        aiAPIBaseURL.focus();
+        setAIStatus("修改 Base URL、模型或 API key 后点击“保存”");
+      });
+      aiAPIClear.addEventListener("click", () => {
+        try {
+          localStorage.removeItem("nnviz_api_base_url");
+          localStorage.removeItem("nnviz_api_model");
+          localStorage.removeItem("nnviz_api_key");
+        } catch {
+          // Keep the form usable if storage is unavailable.
+        }
+        aiAPIBaseURL.value = "";
+        aiAPIModel.value = "";
+        aiAPIKey.value = "";
+        aiAPISummary.textContent = "";
+        expandAPIConfig();
+        aiAPIBaseURL.focus();
+        setAIStatus("API 配置已清除；Architecture Lint 仍可无需配置使用");
       });
       aiExportMarkdown.addEventListener("click", () => {
         try {
@@ -3147,13 +2997,27 @@
       window.addEventListener("drop", (event) => event.preventDefault());
 
       try {
+        const storedBaseURL = localStorage.getItem("nnviz_api_base_url");
+        const storedModel = localStorage.getItem("nnviz_api_model");
         const storedKey = localStorage.getItem("nnviz_api_key");
-        if (storedKey) aiAPIKey.value = storedKey;
+        if (storedBaseURL && storedModel && storedKey) {
+          const parsedBaseURL = new URL(storedBaseURL);
+          aiAPIBaseURL.value = storedBaseURL;
+          aiAPIModel.value = storedModel;
+          aiAPIKey.value = storedKey;
+          collapseAPIConfig({
+            baseUrl: storedBaseURL,
+            model: storedModel,
+            apiKey: storedKey,
+            host: parsedBaseURL.host
+          });
+        } else {
+          expandAPIConfig();
+        }
       } catch {
-        // Keep the password field usable even if localStorage is blocked.
+        expandAPIConfig();
       }
-      syncAPIProviderUI();
-      syncAIEngineUI();
+      setAIStatus("填写 Base URL、模型和 API key；Architecture Lint 无需配置");
 
       window.NNVizViewer = Object.freeze({
         loadConfigObject,
@@ -3166,7 +3030,6 @@
         measureSafetensors,
         buildAIEvidence,
         validateAIAnalysis,
-        prepareWebLLMAppConfig,
         runAIAnalysis,
         resolveAPIRequestConfig,
         callAPIForAnalysis,
