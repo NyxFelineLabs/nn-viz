@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>gpt2-small · model diagnostics</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --ink: #20252b;
+      --muted: #5d6670;
+      --line: #dce2e8;
+      --paper: #ffffff;
+      --canvas: #f3f5f7;
+      --accent: #0072b2;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--canvas);
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .report {
+      width: min(1440px, 100%);
+      margin: 0 auto;
+      padding: 22px 24px 18px;
+    }
+    .report-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 16px;
+    }
+    .kicker {
+      margin: 0 0 2px;
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(24px, 3vw, 34px);
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+    }
+    .subtitle {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(92px, auto));
+      gap: 8px;
+    }
+    .metric {
+      min-width: 92px;
+      padding: 8px 11px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+    }
+    .metric-label {
+      display: block;
+      margin-bottom: 2px;
+      color: var(--muted);
+      font-size: 10px;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+    .metric-value {
+      display: block;
+      font-size: 16px;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+    .chart-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+      gap: 14px;
+    }
+    .panel {
+      min-width: 0;
+      padding: 10px 12px 8px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      break-inside: avoid;
+    }
+    .panel-heading {
+      display: flex;
+      align-items: baseline;
+      gap: 9px;
+      min-height: 24px;
+      padding: 0 2px 2px;
+    }
+    .panel-label {
+      font-size: 14px;
+      font-weight: 800;
+      line-height: 1;
+    }
+    .panel-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .plot { width: 100%; height: 360px; }
+    .plot-error {
+      display: grid;
+      place-items: center;
+      height: 100%;
+      color: var(--muted);
+      text-align: center;
+    }
+    .notes {
+      margin-top: 13px;
+      padding: 10px 12px 9px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.64);
+      border-top: 1px solid var(--line);
+      font-size: 10px;
+    }
+    .notes-title {
+      margin: 0 0 5px;
+      color: var(--ink);
+      font-size: 10px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .note-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 3px 24px;
+      margin: 0;
+    }
+    .note-row { display: flex; gap: 6px; min-width: 0; }
+    .note-row dt { flex: 0 0 auto; color: var(--ink); font-weight: 700; }
+    .note-row dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+    .analysis {
+      margin-top: 14px;
+      padding: 14px 16px 16px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    .analysis-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .analysis-kicker {
+      margin: 0 0 2px;
+      color: var(--accent);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .analysis h2 { margin: 0; font-size: 18px; line-height: 1.25; }
+    .analysis-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+    .analysis-badge {
+      padding: 3px 8px;
+      color: #34404a;
+      background: #eef2f5;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+    }
+    .analysis-summary {
+      max-width: 1100px;
+      margin: 10px 0 12px;
+      color: #34404a;
+      font-size: 13px;
+      white-space: pre-wrap;
+    }
+    .analysis-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .analysis-column h3 {
+      margin: 0 0 6px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid var(--line);
+      font-size: 12px;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+    .analysis-list { margin: 0; padding-left: 20px; }
+    .analysis-list li { margin: 0 0 10px; padding-left: 2px; }
+    .analysis-list li:last-child { margin-bottom: 0; }
+    .analysis-text { margin: 0; }
+    .verification {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .evidence-values { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+    .evidence-chip {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 4px;
+      max-width: 100%;
+      padding: 2px 6px;
+      color: #29475b;
+      background: #eef5f9;
+      border: 1px solid #d5e4ed;
+      border-radius: 4px;
+      font-size: 9px;
+      overflow-wrap: anywhere;
+    }
+    .evidence-chip code { font-family: Consolas, "Courier New", monospace; }
+    .evidence-chip strong { color: #17384d; font-variant-numeric: tabular-nums; }
+    .evidence-unresolved { color: #9b3d32; background: #fbefed; border-color: #efd3cf; }
+    @media (max-width: 920px) {
+      .report-header { align-items: flex-start; flex-direction: column; }
+      .metrics { width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .chart-grid { grid-template-columns: 1fr; }
+      .note-list { grid-template-columns: 1fr; }
+      .analysis-grid { grid-template-columns: 1fr; }
+    }
+    @media print {
+      body { background: white; }
+      .report { width: 100%; padding: 0; }
+      .panel, .metric { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="report">
+    <header class="report-header">
+      <div>
+        <p class="kicker">Neural network diagnostics</p>
+        <h1>gpt2-small</h1>
+        <p class="subtitle">Parameter allocation, attention behavior, and layer-wise representation structure.</p>
+      </div>
+      <div class="metrics" aria-label="Model summary">
+        <div class="metric"><span class="metric-label">Model</span><strong class="metric-value">gpt2-small</strong></div>
+        <div class="metric"><span class="metric-label">Layers</span><strong class="metric-value">12</strong></div>
+        <div class="metric"><span class="metric-label">Heads</span><strong class="metric-value">12</strong></div>
+        <div class="metric"><span class="metric-label">Total params</span><strong class="metric-value">124,439,808</strong></div>
+      </div>
+    </header>
+
+    <section class="chart-grid" aria-label="Probe visualizations">
+      <article class="panel">
+        <div class="panel-heading"><span class="panel-label">A</span><h2 class="panel-title">Parameter budget</h2></div>
+        <div id="chart-budget" class="plot" role="img" aria-label="Horizontal parameter budget bars"></div>
+      </article>
+      <article class="panel">
+        <div class="panel-heading"><span class="panel-label">B</span><h2 class="panel-title">Attention entropy</h2></div>
+        <div id="chart-entropy" class="plot" role="img" aria-label="Attention entropy heatmap"></div>
+      </article>
+      <article class="panel">
+        <div class="panel-heading"><span class="panel-label">C</span><h2 class="panel-title">Head ablation impact</h2></div>
+        <div id="chart-ablation" class="plot" role="img" aria-label="Head ablation KL heatmap"></div>
+      </article>
+      <article class="panel">
+        <div class="panel-heading"><span class="panel-label">D</span><h2 class="panel-title">Layer-wise CKA</h2></div>
+        <div id="chart-cka" class="plot" role="img" aria-label="Linear CKA heatmap"></div>
+      </article>
+    </section>
+
+    <footer class="notes" aria-label="Method notes">
+      <h2 class="notes-title">Method notes</h2>
+      <dl class="note-list"><div class="note-row"><dt>Parameter budget</dt><dd>deduplicated: qkv split path kept, lm_head omitted when tied to wte</dd></div><div class="note-row"><dt>Attention entropy</dt><dd>mean natural-log entropy at the last query position, averaged over batch</dd></div><div class="note-row"><dt>Head ablation</dt><dd>KL(original || zero-ablated head), last query position, nats</dd></div><div class="note-row"><dt>CKA</dt><dd>linear CKA on residual stream post-block, flattened batch*seq</dd></div></dl>
+    </footer>
+    <section class="analysis" id="llm-analysis" aria-label="Evidence-constrained analysis"><div class="analysis-header"><div><p class="analysis-kicker">Evidence-constrained analysis</p><h2>Narrative interpretation</h2></div><div class="analysis-badges"><span class="analysis-badge">source: rule-based</span><span class="analysis-badge">validation: validated</span></div></div><p class="analysis-summary">The model contains 124,439,808 parameters. Its largest budget component is embedding.wte with 38,597,376 parameters (0.310200 of the total). Attention entropy spans 0.000021 to 2.307441 nats. The strongest zero-ablation response is 0.682127 KL at layer 0, head 8; 4 heads exceed the KL threshold. Adjacent-layer CKA spans 0.727351 to 0.980666, while the first-to-last similarity is 0.361229 and the mean off-diagonal similarity is 0.782707.</p><div class="analysis-grid"><div class="analysis-column"><h3>Findings</h3><ol class="analysis-list"><li><p class="analysis-text">embedding.wte is the largest parameter-budget component at 38,597,376 parameters.</p><div class="evidence-values"><span class="evidence-chip" title="Value resolved from out.json"><code>param_budget[0].params</code><strong>38,597,376</strong></span><span class="evidence-chip" title="Value resolved from out.json"><code>param_budget[0].pct</code><strong>0.3102</strong></span></div></li><li><p class="analysis-text">Attention entropy is lowest at layer 4, head 11 and highest at layer 1, head 0.</p><div class="evidence-values"><span class="evidence-chip" title="Value resolved from out.json"><code>attention_entropy[4][11]</code><strong>2.0868706997134723e-05</strong></span><span class="evidence-chip" title="Value resolved from out.json"><code>attention_entropy[1][0]</code><strong>2.307440757751465</strong></span></div></li><li><p class="analysis-text">The largest zero-ablation KL occurs at layer 0, head 8.</p><div class="evidence-values"><span class="evidence-chip" title="Value resolved from out.json"><code>head_ablation[0][8]</code><strong>0.6821272521708548</strong></span></div></li><li><p class="analysis-text">Layer similarity is strongest for the closest adjacent pair and weakest at the first-to-last boundary.</p><div class="evidence-values"><span class="evidence-chip" title="Value resolved from out.json"><code>cka[3][4]</code><strong>0.9806657677686178</strong></span><span class="evidence-chip" title="Value resolved from out.json"><code>cka[10][11]</code><strong>0.7273505105660568</strong></span><span class="evidence-chip" title="Value resolved from out.json"><code>cka[0][11]</code><strong>0.36122867578257023</strong></span></div></li></ol></div><div class="analysis-column"><h3>Improvement hypotheses</h3><ol class="analysis-list"><li><p class="analysis-text">Compressing or pruning the embedding.wte budget component is a plausible first efficiency experiment because it dominates the parameter allocation.</p><p class="verification"><strong>Verification:</strong> Measure task loss, calibration error, and memory reduction under a matched compression budget on held-out examples.</p><div class="evidence-values"><span class="evidence-chip" title="Value resolved from out.json"><code>param_budget[0].params</code><strong>38,597,376</strong></span><span class="evidence-chip" title="Value resolved from out.json"><code>param_budget[0].pct</code><strong>0.3102</strong></span></div></li><li><p class="analysis-text">The strongest ablation-sensitive attention head at layer 0, head 8 is a candidate for targeted masking or circuit analysis.</p><p class="verification"><strong>Verification:</strong> Compare task accuracy, output KL, and latency when masking that head on a held-out task-specific evaluation set.</p><div class="evidence-values"><span class="evidence-chip" title="Value resolved from out.json"><code>head_ablation[0][8]</code><strong>0.6821272521708548</strong></span></div></li><li><p class="analysis-text">The contrast between high adjacent-layer similarity and lower first-to-last similarity suggests that early and late layers should be probed separately for task-specific representations.</p><p class="verification"><strong>Verification:</strong> Measure linear-probe accuracy and intervention effect by layer on the target task, then compare early, middle, and final layers.</p><div class="evidence-values"><span class="evidence-chip" title="Value resolved from out.json"><code>cka[3][4]</code><strong>0.9806657677686178</strong></span><span class="evidence-chip" title="Value resolved from out.json"><code>cka[10][11]</code><strong>0.7273505105660568</strong></span><span class="evidence-chip" title="Value resolved from out.json"><code>cka[0][11]</code><strong>0.36122867578257023</strong></span></div></li></ol></div></div></section>
+  </main>
+
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+  <script>
+    "use strict";
+    const PROBE_DATA = {"model":"gpt2-small","n_layers":12,"n_heads":12,"total_params":124439808,"param_budget":[{"name":"embedding.wte","params":38597376,"pct":0.3102},{"name":"block.0.mlp","params":4722432,"pct":0.038},{"name":"block.1.mlp","params":4722432,"pct":0.038},{"name":"block.2.mlp","params":4722432,"pct":0.038},{"name":"block.3.mlp","params":4722432,"pct":0.038},{"name":"block.4.mlp","params":4722432,"pct":0.038},{"name":"block.5.mlp","params":4722432,"pct":0.038},{"name":"block.6.mlp","params":4722432,"pct":0.038},{"name":"block.7.mlp","params":4722432,"pct":0.0379},{"name":"block.8.mlp","params":4722432,"pct":0.0379},{"name":"block.9.mlp","params":4722432,"pct":0.0379},{"name":"block.10.mlp","params":4722432,"pct":0.0379},{"name":"block.11.mlp","params":4722432,"pct":0.0379},{"name":"block.0.attn","params":2362368,"pct":0.019},{"name":"block.1.attn","params":2362368,"pct":0.019},{"name":"block.2.attn","params":2362368,"pct":0.019},{"name":"block.3.attn","params":2362368,"pct":0.019},{"name":"block.4.attn","params":2362368,"pct":0.019},{"name":"block.5.attn","params":2362368,"pct":0.019},{"name":"block.6.attn","params":2362368,"pct":0.019},{"name":"block.7.attn","params":2362368,"pct":0.019},{"name":"block.8.attn","params":2362368,"pct":0.019},{"name":"block.9.attn","params":2362368,"pct":0.019},{"name":"block.10.attn","params":2362368,"pct":0.019},{"name":"block.11.attn","params":2362368,"pct":0.019},{"name":"embedding.wpe","params":786432,"pct":0.0063},{"name":"block.0.ln","params":3072,"pct":0.0},{"name":"block.1.ln","params":3072,"pct":0.0},{"name":"block.2.ln","params":3072,"pct":0.0},{"name":"block.3.ln","params":3072,"pct":0.0},{"name":"block.4.ln","params":3072,"pct":0.0},{"name":"block.5.ln","params":3072,"pct":0.0},{"name":"block.6.ln","params":3072,"pct":0.0},{"name":"block.7.ln","params":3072,"pct":0.0},{"name":"block.8.ln","params":3072,"pct":0.0},{"name":"block.9.ln","params":3072,"pct":0.0},{"name":"block.10.ln","params":3072,"pct":0.0},{"name":"block.11.ln","params":3072,"pct":0.0},{"name":"ln_f","params":1536,"pct":0.0}],"param_note":"deduplicated: qkv split path kept, lm_head omitted when tied to wte","attention_entropy":[[1.8644615411758423,0.11422755569219589,1.688896656036377,1.499355435371399,1.9181843996047974,1.7634727954864502,2.0459015369415283,1.7915644645690918,1.4059807062149048,2.1411612033843994,2.205660104751587,2.1286654472351074],[2.307440757751465,2.0750601291656494,2.2289412021636963,1.8545825481414795,2.18607497215271,1.6526272296905518,1.3872169256210327,2.0599844455718994,2.0262014865875244,1.7571353912353516,2.2764041423797607,1.7912689447402954],[2.032832622528076,1.6633472442626953,1.3038034439086914,2.0962820053100586,1.612915277481079,1.6760669946670532,1.656315803527832,2.205460548400879,2.103817939758301,1.8771048784255981,2.3012707233428955,1.4805850982666016],[0.2489636093378067,1.449862003326416,2.0205183029174805,0.8237643837928772,0.7643178105354309,2.1877222061157227,2.2673232555389404,1.6739753484725952,1.5725167989730835,1.5632368326187134,1.3617271184921265,2.155367612838745],[1.616713523864746,1.3765130043029785,1.4264147281646729,1.8562625646591187,1.4169130325317383,1.6885193586349487,2.1972055435180664,1.4449418783187866,1.7365909814834595,1.8186007738113403,1.1092705726623535,2.0868706997134723e-05],[0.6592929363250732,0.01962599717080593,2.1808621883392334,2.023820400238037,2.024967670440674,0.4450446665287018,0.5077266097068787,0.9840685725212097,0.7957366704940796,1.13001549243927,1.9529606103897095,1.4368079900741577],[1.9208422899246216,1.1288214921951294,1.0791175365447998,2.2393031120300293,1.743047833442688,1.9176307916641235,1.2547855377197266,1.9631850719451904,1.4424482583999634,0.12894193828105927,1.3652331829071045,1.0639269351959229],[0.22901292145252228,0.7088210582733154,0.06636509299278259,1.1034034490585327,1.3958957195281982,0.9097954630851746,1.1139569282531738,1.1853368282318115,1.5593775510787964,0.8281352519989014,0.14119011163711548,0.6892336010932922],[1.305812120437622,0.8344520926475525,2.0269033908843994,1.96964430809021,0.3601572811603546,1.7657138109207153,1.8851317167282104,0.12690618634223938,1.1198338270187378,1.6525959968566895,1.5738449096679688,1.130327582359314],[0.7854181528091431,0.5458719730377197,1.1787505149841309,0.6857200264930725,1.8364216089248657,0.44514182209968567,0.9337061047554016,1.7652239799499512,0.8036625385284424,0.7651529312133789,0.3978085219860077,0.6070854663848877],[1.7946842908859253,1.3806180953979492,1.1799589395523071,1.4149889945983887,1.4422212839126587,1.1805775165557861,1.178360939025879,1.121402621269226,0.667561948299408,1.7213232517242432,1.2432478666305542,0.7762441039085388],[1.9521069526672363,1.6926597356796265,1.4387695789337158,1.655949354171753,1.3365007638931274,1.058682918548584,1.3066308498382568,1.3977007865905762,1.7184298038482666,1.063763976097107,1.6160956621170044,1.489687442779541]],"head_ablation":[[0.0014808758083946888,0.10544624876633166,0.002022647918122753,0.06666234170201153,0.004155348923464499,0.0030245157702689144,0.046284880008901165,0.10750988035808155,0.6821272521708548,0.07747097714113148,0.027374975444744754,0.14262996975989406],[0.004139476737009315,0.007113539137920015,0.002378168110893161,0.013214906137833063,0.01033467862251235,0.011758995260196177,0.0021270523657056966,0.002667198771964396,0.007580812739484867,0.006074258188428086,0.026259807778227853,0.01226222062017291],[0.02384848447156447,0.005024970812562984,0.002304660129571165,0.009512596009832848,0.0018961681345015342,0.012173877240823763,0.002337885069507735,0.0032774342299732345,0.07434182364073763,0.0160669873946661,0.021082623133357035,0.003582686267411547],[0.003018833984925624,0.003557730820994687,0.004197279703762237,0.0005426407897330742,0.008374548446894116,0.012512172010723983,0.0018513231028568747,0.0015496790261875892,0.0031476027421141646,0.0022701105069510116,0.004743234027797474,0.004631701357708066],[0.0011626860177691126,0.0013191555462012897,0.006748460713669346,0.00981784186010495,0.005401684541529265,0.005627347951077461,0.006339960878172529,0.014037106996883101,0.015938169990387503,0.0059313741898674825,0.002321366378383695,0.007857325812137538],[0.0050431009507638635,0.06227355827613404,0.004693335226539209,0.00630171821762884,0.003724231235276723,0.03434827465127802,0.0005704632263932329,0.001131107474048271,0.022272719161169248,0.02821669716642935,0.015556814415289045,0.006231138635525548],[0.006627050760295133,0.0015002651856370146,0.001348365194657587,0.01403962909717774,0.021045746887582997,0.029047501701189176,0.00356391223499807,0.02695991429357563,0.0009683070598088251,0.0006819390684244621,0.01763662100094775,0.0038798145139875323],[0.0016612388341008932,0.0012930700361594683,0.0007135139152879439,0.0038619480765771526,0.004054806621991449,0.0017658881591524945,0.004713553199081483,0.0035136437157602617,0.0013456557964330795,0.0004381551330364775,0.00013464921756633998,0.0007963530093178192],[0.009026191184702406,0.0016887664118983231,0.007603521850614638,0.007033309215526527,0.000178142503992141,0.004829622027071362,0.005340601951238598,0.00072731600011962,0.00046930800271523785,0.04413522265006802,0.002773151270913397,0.000360965397093675],[0.0002853287952291134,0.0003113031262359248,0.0004055242207503441,0.0006047781411826932,0.006797043678612672,0.0005899259300988314,0.00041626157614791265,0.004880639069349199,0.00027973500849791334,0.00020732918982125007,0.00039397889555017884,0.0011404612194131725],[0.003610756871773357,0.0008875005012676592,0.0008758096215423025,0.0006835918376236523,0.0023879630593575192,0.0010781698490329502,0.0008021464812884695,0.0013130424049520345,0.0006842604428355138,0.00673168101666309,0.0006974558158642033,0.0003716556959321973],[0.03198992293986272,0.005792559827479574,0.0017948417062754315,0.0017716101610455082,0.002377671324594619,0.001966134805482866,0.0019733621723254297,0.0027186090221954394,0.008561231839902757,0.00048731596819314056,0.001029262305499008,0.000465293941101203]],"head_ablation_note":"KL(original || zero-ablated head), last query position, nats","cka":[[1.0,0.9799285138878102,0.9434621558942452,0.8908550271727392,0.8448997136419208,0.7970142496025415,0.7484536923823566,0.6969645508765375,0.6218377846191139,0.5741340511238777,0.5263362716660337,0.36122867578257023],[0.9799285138878102,1.0,0.9762027937971639,0.9335213067638037,0.8928501692010049,0.8492307392608827,0.8041578361320909,0.7542133483536712,0.6794510414557379,0.6280322794579607,0.5758010371209712,0.4038489585198309],[0.9434621558942452,0.9762027937971639,1.0,0.9758013516386623,0.9446701908333462,0.908552856381986,0.8687042662015958,0.8223425102170334,0.7497043669812354,0.690293491882517,0.6310522803305112,0.4373589693549007],[0.8908550271727392,0.9335213067638037,0.9758013516386623,1.0,0.9806657677686178,0.9539585863436284,0.9200985943860717,0.8776197391973146,0.8089126242307388,0.7436956331620097,0.6775245027356026,0.4655244725141935],[0.8448997136419208,0.8928501692010049,0.9446701908333462,0.9806657677686178,1.0,0.97934792557714,0.9523192423326388,0.9139006091566744,0.8498428712577645,0.7828432306114895,0.7125426099928786,0.48574883678153447],[0.7970142496025415,0.8492307392608827,0.908552856381986,0.9539585863436284,0.97934792557714,1.0,0.9768025485083438,0.9414653477741066,0.8817884464728296,0.8136706034686568,0.742399809277554,0.5048399811905422],[0.7484536923823566,0.8041578361320909,0.8687042662015958,0.9200985943860717,0.9523192423326388,0.9768025485083438,1.0,0.9755574402333405,0.9268499883325781,0.858910139029806,0.7872517911013405,0.5364305462960968],[0.6969645508765375,0.7542133483536712,0.8223425102170334,0.8776197391973146,0.9139006091566744,0.9414653477741066,0.9755574402333405,1.0,0.9665964505216085,0.9063977956556805,0.8363741977431817,0.5700965251011821],[0.6218377846191139,0.6794510414557379,0.7497043669812354,0.8089126242307388,0.8498428712577645,0.8817884464728296,0.9268499883325781,0.9665964505216085,1.0,0.9631247005398303,0.9002206852204717,0.6149637274172429],[0.5741340511238777,0.6280322794579607,0.690293491882517,0.7436956331620097,0.7828432306114895,0.8136706034686568,0.858910139029806,0.9063977956556805,0.9631247005398303,1.0,0.9585027795828783,0.653643876423896],[0.5263362716660337,0.5758010371209712,0.6310522803305112,0.6775245027356026,0.7125426099928786,0.742399809277554,0.7872517911013405,0.8363741977431817,0.9002206852204717,0.9585027795828783,1.0,0.7273505105660568],[0.36122867578257023,0.4038489585198309,0.4373589693549007,0.4655244725141935,0.48574883678153447,0.5048399811905422,0.5364305462960968,0.5700965251011821,0.6149637274172429,0.653643876423896,0.7273505105660568,1.0]],"cka_note":"linear CKA on residual stream post-block, flattened batch*seq","llm_analysis":{"summary":"The model contains 124,439,808 parameters. Its largest budget component is embedding.wte with 38,597,376 parameters (0.310200 of the total). Attention entropy spans 0.000021 to 2.307441 nats. The strongest zero-ablation response is 0.682127 KL at layer 0, head 8; 4 heads exceed the KL threshold. Adjacent-layer CKA spans 0.727351 to 0.980666, while the first-to-last similarity is 0.361229 and the mean off-diagonal similarity is 0.782707.","findings":[{"text":"embedding.wte is the largest parameter-budget component at 38,597,376 parameters.","evidence_refs":["param_budget[0].params","param_budget[0].pct"]},{"text":"Attention entropy is lowest at layer 4, head 11 and highest at layer 1, head 0.","evidence_refs":["attention_entropy[4][11]","attention_entropy[1][0]"]},{"text":"The largest zero-ablation KL occurs at layer 0, head 8.","evidence_refs":["head_ablation[0][8]"]},{"text":"Layer similarity is strongest for the closest adjacent pair and weakest at the first-to-last boundary.","evidence_refs":["cka[3][4]","cka[10][11]","cka[0][11]"]}],"hypotheses":[{"text":"Compressing or pruning the embedding.wte budget component is a plausible first efficiency experiment because it dominates the parameter allocation.","evidence_refs":["param_budget[0].params","param_budget[0].pct"],"verification":"Measure task loss, calibration error, and memory reduction under a matched compression budget on held-out examples."},{"text":"The strongest ablation-sensitive attention head at layer 0, head 8 is a candidate for targeted masking or circuit analysis.","evidence_refs":["head_ablation[0][8]"],"verification":"Compare task accuracy, output KL, and latency when masking that head on a held-out task-specific evaluation set."},{"text":"The contrast between high adjacent-layer similarity and lower first-to-last similarity suggests that early and late layers should be probed separately for task-specific representations.","evidence_refs":["cka[3][4]","cka[10][11]","cka[0][11]"],"verification":"Measure linear-probe accuracy and intervention effect by layer on the target task, then compare early, middle, and final layers."}],"source":"rule-based","validated":true,"validation_issues":[],"fallback_reason":"NN_VIZ_LLM_API_KEY is not set"}};
+    const REPORT_BARS = [{"name":"embedding.wte","params":38597376,"pct":"0.3102 (31.0200%)","merged":false,"label":"38.6M (31.0%)","params_exact":"38,597,376"},{"name":"other","params":24448512,"pct":"0.1963 (19.6300%)","merged":true,"label":"24.4M (19.6%)","params_exact":"24,448,512"},{"name":"block.0.mlp","params":4722432,"pct":"0.0380 (3.8000%)","merged":false,"label":"4.7M (3.8%)","params_exact":"4,722,432"},{"name":"block.1.mlp","params":4722432,"pct":"0.0380 (3.8000%)","merged":false,"label":"4.7M (3.8%)","params_exact":"4,722,432"},{"name":"block.2.mlp","params":4722432,"pct":"0.0380 (3.8000%)","merged":false,"label":"4.7M (3.8%)","params_exact":"4,722,432"},{"name":"block.3.mlp","params":4722432,"pct":"0.0380 (3.8000%)","merged":false,"label":"4.7M (3.8%)","params_exact":"4,722,432"},{"name":"block.4.mlp","params":4722432,"pct":"0.0380 (3.8000%)","merged":false,"label":"4.7M (3.8%)","params_exact":"4,722,432"},{"name":"block.5.mlp","params":4722432,"pct":"0.0380 (3.8000%)","merged":false,"label":"4.7M (3.8%)","params_exact":"4,722,432"},{"name":"block.6.mlp","params":4722432,"pct":"0.0380 (3.8000%)","merged":false,"label":"4.7M (3.8%)","params_exact":"4,722,432"},{"name":"block.7.mlp","params":4722432,"pct":"0.0379 (3.7900%)","merged":false,"label":"4.7M (3.8%)","params_exact":"4,722,432"},{"name":"block.8.mlp","params":4722432,"pct":"0.0379 (3.7900%)","merged":false,"label":"4.7M (3.8%)","params_exact":"4,722,432"},{"name":"block.9.mlp","params":4722432,"pct":"0.0379 (3.7900%)","merged":false,"label":"4.7M (3.8%)","params_exact":"4,722,432"},{"name":"block.10.mlp","params":4722432,"pct":"0.0379 (3.7900%)","merged":false,"label":"4.7M (3.8%)","params_exact":"4,722,432"},{"name":"block.11.mlp","params":4722432,"pct":"0.0379 (3.7900%)","merged":false,"label":"4.7M (3.8%)","params_exact":"4,722,432"},{"name":"block.0.attn","params":2362368,"pct":"0.0190 (1.9000%)","merged":false,"label":"2.4M (1.9%)","params_exact":"2,362,368"},{"name":"block.1.attn","params":2362368,"pct":"0.0190 (1.9000%)","merged":false,"label":"2.4M (1.9%)","params_exact":"2,362,368"}];
+
+    const BLUE = "#0072B2";
+    const NEUTRAL = "#7A7A7A";
+    const INK = "#222222";
+    const FONT = { family: "Arial, Helvetica, sans-serif", color: INK, size: 11 };
+    const PLOT_CONFIG = {
+      responsive: true,
+      displayLogo: false,
+      displayModeBar: false,
+      scrollZoom: false
+    };
+
+    function baseLayout() {
+      return {
+        paper_bgcolor: "#ffffff",
+        plot_bgcolor: "#ffffff",
+        font: FONT,
+        showlegend: false,
+        hoverlabel: {
+          bgcolor: "#ffffff",
+          bordercolor: "#b9c2cb",
+          font: { family: FONT.family, color: INK, size: 12 }
+        }
+      };
+    }
+
+    function exactStrings(matrix) {
+      return matrix.map(function(row) {
+        return row.map(function(value) { return String(value); });
+      });
+    }
+
+    function renderBudget() {
+      const labels = REPORT_BARS.map(function(row) { return row.name; });
+      const values = REPORT_BARS.map(function(row) { return row.params; });
+      const annotations = REPORT_BARS.map(function(row) { return row.label; });
+      const custom = REPORT_BARS.map(function(row) { return [row.params_exact, row.pct]; });
+      const maxValue = Math.max.apply(null, values);
+
+      const layout = baseLayout();
+      layout.margin = { l: 148, r: 28, t: 8, b: 50 };
+      layout.xaxis = {
+        title: { text: "Parameters", standoff: 8 },
+        range: [0, maxValue * 1.38],
+        tickformat: ".3s",
+        gridcolor: "#e3e3e3",
+        gridwidth: 1,
+        zeroline: false,
+        fixedrange: true,
+        automargin: true
+      };
+      layout.yaxis = {
+        autorange: "reversed",
+        ticks: "",
+        tickfont: { size: 10 },
+        fixedrange: true,
+        automargin: true
+      };
+
+      window.Plotly.newPlot("chart-budget", [{
+        type: "bar",
+        orientation: "h",
+        x: values,
+        y: labels,
+        text: annotations,
+        textposition: "outside",
+        cliponaxis: false,
+        textfont: { size: 10, color: INK },
+        marker: {
+          color: REPORT_BARS.map(function(row) {
+            return row.merged ? NEUTRAL : BLUE;
+          }),
+          line: { width: 0 }
+        },
+        customdata: custom,
+        hovertemplate: "<b>%{y}</b><br>params: %{customdata[0]}<br>pct: %{customdata[1]}<extra></extra>"
+      }], layout, PLOT_CONFIG);
+    }
+
+    function renderHeatmap(id, values, options) {
+      const sideLabels = Array.from({ length: options.columns }, function(_, index) {
+        return String(index);
+      });
+      const rowLabels = Array.from({ length: options.rows }, function(_, index) {
+        return String(index);
+      });
+      const layout = baseLayout();
+      layout.margin = { l: 54, r: 88, t: 8, b: 50 };
+      layout.xaxis = {
+        title: { text: options.xTitle, standoff: 7 },
+        tickmode: "array",
+        tickvals: sideLabels,
+        ticktext: sideLabels,
+        ticks: "",
+        showgrid: false,
+        zeroline: false,
+        fixedrange: true
+      };
+      layout.yaxis = {
+        title: { text: options.yTitle, standoff: 7 },
+        autorange: "reversed",
+        tickmode: "array",
+        tickvals: rowLabels,
+        ticktext: rowLabels,
+        ticks: "",
+        showgrid: false,
+        zeroline: false,
+        fixedrange: true
+      };
+
+      const trace = {
+        type: "heatmap",
+        z: values,
+        x: sideLabels,
+        y: rowLabels,
+        customdata: exactStrings(values),
+        xgap: 1,
+        ygap: 1,
+        zmin: options.zmin,
+        zmax: options.zmax,
+        colorscale: options.colorscale,
+        colorbar: {
+          title: { text: options.colorbar, side: "right", font: { size: 11 } },
+          thickness: 14,
+          len: 0.96,
+          outlinewidth: 0,
+          tickfont: { size: 10 }
+        },
+        hovertemplate: options.hovertemplate
+      };
+      if (options.reversescale) {
+        trace.reversescale = true;
+      }
+      window.Plotly.newPlot(id, [trace], layout, PLOT_CONFIG);
+    }
+
+    function renderPlots() {
+      renderBudget();
+      renderHeatmap("chart-entropy", PROBE_DATA.attention_entropy, {
+        rows: PROBE_DATA.n_layers,
+        columns: PROBE_DATA.n_heads,
+        xTitle: "Head",
+        yTitle: "Layer",
+        zmin: 0,
+        zmax: Math.max.apply(null, PROBE_DATA.attention_entropy.flat()),
+        colorscale: [[0, "#F0E442"], [0.5, "#56B4E9"], [1, "#0072B2"]],
+        colorbar: "Attention entropy (nats)",
+        hovertemplate: "<b>Layer %{y} · Head %{x}</b><br>Attention entropy: %{customdata} nats<extra></extra>"
+      });
+      renderHeatmap("chart-ablation", PROBE_DATA.head_ablation, {
+        rows: PROBE_DATA.n_layers,
+        columns: PROBE_DATA.n_heads,
+        xTitle: "Head",
+        yTitle: "Layer",
+        zmin: 0,
+        zmax: Math.max.apply(null, PROBE_DATA.head_ablation.flat()),
+        colorscale: [[0, "#F7F3E8"], [0.5, "#E69F00"], [1, "#D55E00"]],
+        colorbar: "Ablation KL (nats)",
+        hovertemplate: "<b>Layer %{y} · Head %{x}</b><br>Ablation KL: %{customdata} nats<extra></extra>"
+      });
+      renderHeatmap("chart-cka", PROBE_DATA.cka, {
+        rows: PROBE_DATA.n_layers,
+        columns: PROBE_DATA.n_layers,
+        xTitle: "Layer",
+        yTitle: "Layer",
+        zmin: 0,
+        zmax: 1,
+        colorscale: "Viridis",
+        reversescale: true,
+        colorbar: "Linear CKA",
+        hovertemplate: "<b>Layer %{y} · Layer %{x}</b><br>Linear CKA: %{customdata}<extra></extra>"
+      });
+    }
+
+    function showPlotlyError() {
+      ["chart-budget", "chart-entropy", "chart-ablation", "chart-cka"].forEach(function(id) {
+        const target = document.getElementById(id);
+        target.textContent = "Plotly.js could not be loaded from the CDN.";
+        target.className = "plot plot-error";
+      });
+    }
+
+    if (window.Plotly) {
+      renderPlots();
+    } else {
+      showPlotlyError();
+    }
+  </script>
+</body>
+</html>
