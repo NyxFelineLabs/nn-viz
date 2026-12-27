@@ -1,0 +1,31 @@
+[project]
+name = "nn-viz"
+version = "0.1.0"
+description = "Numerical diagnostic probes and publication exports for transformer models"
+readme = "README.md"
+authors = [
+    { name = "SEMHAQ", email = "2990280345@qq.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "cka-pytorch>=1.1.3",
+    "figura>=2.0.2",
+    "torch>=2.16.0",
+    "transformer-lens>=4.5.0",
+    "transformers>=5.23.0",
+]
+
+[project.scripts]
+nn-viz = "nn_viz:main"
+nnviz-probe = "nnviz.probe:main"
+nnviz-render = "nnviz.render:main"
+nnviz-report = "nnviz.report:main"
+nnviz-analyze = "nnviz.analyze:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "nnviz"
+module-root = ""

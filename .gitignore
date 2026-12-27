@@ -1,0 +1,20 @@
+# Local acceptance artifacts at the repository root
+/out.json
+/fig.*
+/report.html
+
+# Curated example artifacts are part of the public release
+!/examples/gpt2-small/out.json
+!/examples/gpt2-small/fig.*
+!/examples/gpt2-small/report.html
+
+# Python and local build artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+
