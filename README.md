@@ -1,5 +1,7 @@
 # nnviz
 
+**在线 Demo：** <https://nyxfelinelabs.github.io/nn-viz/> — 可直接上传本地 `config.json` 查看模型结构、参数预算、拓扑和 Architecture Lint，文件只在浏览器中解析。
+
 面向 Transformer 的数值诊断工具：把参数预算、注意力熵、头消融和层间 CKA 变成可复现的 JSON、论文级图表与证据约束分析报告。
 
 ![GPT-2 small 四面板诊断图](examples/gpt2-small/fig.png)
