@@ -575,6 +575,68 @@
       border-radius: 8px;
     }
     .topology-frame { min-width: 600px; }
+    .topology-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 0 0 10px;
+    }
+    .topology-tabs {
+      display: inline-flex;
+      gap: 3px;
+      padding: 3px;
+      background: #e4ece9;
+      border: 1px solid #cad7d3;
+      border-radius: 8px;
+    }
+    .topology-tab,
+    .topology-back-button {
+      min-height: 32px;
+      padding: 6px 11px;
+      color: #36505a;
+      background: transparent;
+      border: 0;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .topology-tab:hover:not(:disabled) { background: rgba(255, 255, 255, 0.72); }
+    .topology-tab.is-active {
+      color: white;
+      background: var(--ink);
+    }
+    .topology-tab.is-active:hover:not(:disabled) {
+      color: white;
+      background: var(--ink);
+    }
+    .topology-tab:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+    .topology-tab:focus-visible,
+    .topology-back-button:focus-visible {
+      outline: 3px solid rgba(165, 65, 10, 0.22);
+      outline-offset: 2px;
+    }
+    .topology-back-button {
+      color: #6b2c08;
+      background: #fbe7dc;
+      border: 1px solid #e4b89f;
+    }
+    .topology-back-button:hover { background: #f7d7c6; }
+    .topology-frame {
+      opacity: 0;
+      transform: translateY(5px);
+      transition: opacity 240ms ease-out, transform 240ms ease-out;
+    }
+    .topology.is-ready .topology-frame {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .topology.is-modules .topology-frame { min-width: 1080px; }
+    .topology.is-deep .topology-frame { min-width: 900px; }
     .topology-svg { display: block; width: 100%; height: auto; overflow: visible; }
     .topology-node rect { stroke-width: 1.25; }
     .topology-node text { fill: var(--ink); font-family: "Segoe UI", "Microsoft YaHei", Arial, sans-serif; }
@@ -1104,7 +1166,8 @@
     }
     @media (prefers-reduced-motion: reduce) {
       .drop-zone,
-      .ai-api-spinner { transition: none; animation: none; }
+      .ai-api-spinner,
+      .topology-frame { transition: none; animation: none; }
     }
   </style>
 </head>
@@ -1262,6 +1325,19 @@
           </div>
         </div>
         <div class="visual-body">
+          <div class="topology-toolbar">
+            <div class="topology-tabs" role="tablist" aria-label="拓扑视图">
+              <button class="topology-tab is-active" type="button" role="tab"
+                      data-topology-view="overview" aria-selected="true">Overview</button>
+              <button class="topology-tab" type="button" role="tab"
+                      data-topology-view="modules" aria-selected="false">Modules</button>
+              <button class="topology-tab" type="button" role="tab"
+                      data-topology-view="deep" aria-selected="false" disabled>Deep</button>
+            </div>
+            <button id="topology-back-modules" class="topology-back-button" type="button" hidden>
+              ← 返回 Modules
+            </button>
+          </div>
           <div id="topology" class="topology"></div>
           <div class="topology-legend" aria-label="颜色图例">
             <span class="legend-key"><span class="legend-swatch" style="background:#0072b2"></span>Embedding / 主干</span>
@@ -1300,6 +1376,10 @@
       const visualStack = byId("visual-stack");
       const budgetChart = byId("budget-chart");
       const topology = byId("topology");
+      const topologyBackModules = byId("topology-back-modules");
+      const topologyTabButtons = Array.from(
+        document.querySelectorAll("[data-topology-view]")
+      );
       const budgetSourceBadge = byId("budget-source-badge");
       const measurementWarning = byId("measurement-warning");
       const lintSummary = byId("lint-summary");
@@ -1330,6 +1410,15 @@
       let currentExportSnapshot = null;
       let lastAIAnalysis = null;
       let lastAIAnalysisSource = "";
+      const topologyState = {
+        view: "overview",
+        selectedLayer: null,
+        config: null,
+        estimates: null,
+        rawConfig: null,
+        tensors: [],
+        measurement: null
+      };
 
       class ConfigValidationError extends Error {
         constructor(message, details) {
@@ -2663,7 +2752,7 @@
         block.addEventListener("blur", hide);
       }
 
-      function renderTopology(config, estimates) {
+      function renderLegacyTopologyDiagram(config, estimates) {
         topology.replaceChildren();
         const tooltipElement = document.createElement("div");
         tooltipElement.className = "topology-tooltip";
@@ -2895,6 +2984,425 @@
 
         frame.appendChild(svg);
         topology.append(tooltipElement, frame);
+      }
+
+      function addTopologyMarker(svg) {
+        const defs = svgNode("defs");
+        const marker = svgNode("marker", {
+          id: "topology-arrowhead",
+          markerWidth: 7,
+          markerHeight: 7,
+          refX: 6,
+          refY: 3.5,
+          orient: "auto",
+          markerUnits: "strokeWidth"
+        });
+        marker.appendChild(svgNode("path", { d: "M 0 0 L 7 3.5 L 0 7 Z", fill: "#7b8a96" }));
+        defs.appendChild(marker);
+        svg.appendChild(defs);
+      }
+
+      function activateOnClickOrKey(group, callback) {
+        group.style.cursor = "pointer";
+        group.addEventListener("click", callback);
+        group.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            callback();
+          }
+        });
+      }
+
+      function createTopologyTooltip() {
+        const tooltip = document.createElement("div");
+        tooltip.className = "topology-tooltip";
+        tooltip.hidden = true;
+        tooltip.style.left = "50%";
+        tooltip.style.top = "4px";
+        return tooltip;
+      }
+
+      function updateTopologyControls() {
+        for (const button of topologyTabButtons) {
+          const active = button.dataset.topologyView === topologyState.view;
+          button.classList.toggle("is-active", active);
+          button.setAttribute("aria-selected", String(active));
+          if (button.dataset.topologyView === "deep") {
+            button.disabled = topologyState.selectedLayer === null;
+          }
+        }
+        topologyBackModules.hidden = topologyState.view !== "deep";
+      }
+
+      function mountTopologyView(svg, tooltip, view, minimumWidth = 0) {
+        const frame = document.createElement("div");
+        frame.className = "topology-frame";
+        if (minimumWidth > 0) frame.style.minWidth = `${minimumWidth}px`;
+        frame.appendChild(svg);
+        topology.className = `topology is-${view}`;
+        topology.replaceChildren(tooltip, frame);
+        updateTopologyControls();
+        requestAnimationFrame(() => requestAnimationFrame(() => topology.classList.add("is-ready")));
+      }
+
+      function setTopologyView(view) {
+        if (view === "deep" && topologyState.selectedLayer === null) return;
+        topologyState.view = view;
+        renderCurrentTopologyView();
+      }
+
+      function resolveProjectionSpecs() {
+        const config = topologyState.config;
+        const raw = topologyState.rawConfig || {};
+        const layer = topologyState.selectedLayer;
+        const hidden = config.hiddenSize;
+        const queryHeads = Number(raw.num_attention_heads ?? raw.n_head ?? config.nHeads) || config.nHeads;
+        const kvHeads = Number(raw.num_key_value_heads ?? queryHeads) || queryHeads;
+        const headDim = Math.max(1, Math.floor(hidden / queryHeads));
+        const qDim = queryHeads * headDim;
+        const kvDim = kvHeads * headDim;
+        const layerPattern = new RegExp(`(?:^|\\.)(?:h|layers|blocks)\\.${layer}\\.`);
+        const layerTensors = topologyState.tensors.filter((tensor) => layerPattern.test(tensor.name));
+        const findTensor = (test) => layerTensors.find((tensor) => test(tensor.name.toLowerCase()));
+        const specs = [
+          {
+            name: "q_proj",
+            fallback: [hidden, qDim],
+            tensor: findTensor((name) => /(?:^|\.)(?:q_proj|attn\.q)\.weight$/.test(name))
+          },
+          {
+            name: "k_proj",
+            fallback: [hidden, kvDim],
+            tensor: findTensor((name) => /(?:^|\.)(?:k_proj|attn\.k)\.weight$/.test(name))
+          },
+          {
+            name: "v_proj",
+            fallback: [hidden, kvDim],
+            tensor: findTensor((name) => /(?:^|\.)(?:v_proj|attn\.v)\.weight$/.test(name))
+          },
+          {
+            name: "o_proj",
+            fallback: [hidden, hidden],
+            tensor: findTensor((name) => /(?:attn|self_attn|attention).*(?:o_proj|c_proj)\.weight$/.test(name))
+          },
+          {
+            name: "c_fc",
+            fallback: [hidden, config.intermediateSize],
+            tensor: findTensor((name) => /(?:mlp|ffn|feed_forward).*c_fc\.weight$/.test(name))
+          },
+          {
+            name: "c_proj",
+            fallback: [config.intermediateSize, hidden],
+            tensor: findTensor((name) => /(?:mlp|ffn|feed_forward).*c_proj\.weight$/.test(name))
+          }
+        ];
+        return specs.map((spec) => {
+          const shape = spec.tensor ? [...spec.tensor.shape] : spec.fallback;
+          return {
+            name: spec.name,
+            shape,
+            params: shape.reduce((product, value) => product * value, 1),
+            source: spec.tensor ? "safetensors" : "config"
+          };
+        });
+      }
+
+      function buildOverviewSVG(tooltip) {
+        const config = topologyState.config;
+        const estimates = topologyState.estimates;
+        const layerNormPerBlock = 4 * config.hiddenSize;
+        const blockParams = estimates.attentionPerLayer + estimates.mlpPerLayer + layerNormPerBlock;
+        const height = 176;
+        const nodeY = 28;
+        const nodeHeight = 112;
+        const centerY = nodeY + nodeHeight / 2;
+        const widths = { input: 130, transformer: 245, norm: 145, head: 130 };
+        const gap = 38;
+        const totalWidth = widths.input + gap + widths.transformer + gap + widths.norm + gap + widths.head;
+        const svg = svgNode("svg", {
+          class: "topology-svg",
+          viewBox: `0 0 ${totalWidth} ${height}`,
+          role: "img",
+          "aria-label": `Input Embedding 到 Transformer × ${config.nLayers}、Final Norm 和 Output Head`
+        });
+        addTopologyMarker(svg);
+        addTopologyBox(svg, {
+          x: 0, y: nodeY, width: widths.input, height: nodeHeight,
+          fill: "#edf7fb", stroke: "#0072B2", lines: ["Input", "Embedding"],
+          tooltip: `Input Embedding · ${formatNumber(estimates.embedding)} estimated params`
+        });
+        let x = widths.input;
+        addTopologyArrow(svg, x, x + gap, centerY);
+        x += gap;
+
+        const transformer = svgNode("g", {
+          class: "topology-block",
+          tabindex: 0,
+          role: "button",
+          "aria-label": `Transformer × ${config.nLayers}，点击展开 Modules`,
+          "data-layers": config.nLayers,
+          "data-params": config.nLayers * blockParams
+        });
+        transformer.appendChild(svgNode("title", {}, `Transformer × ${config.nLayers} · ${formatNumber(config.nLayers * blockParams)} estimated params · click to open Modules`));
+        transformer.appendChild(svgNode("rect", {
+          x, y: nodeY, width: widths.transformer, height: nodeHeight, rx: 10,
+          fill: "#fff3e8", stroke: "#a5410a", "stroke-width": 1.7
+        }));
+        transformer.appendChild(svgNode("text", {
+          x: x + widths.transformer / 2, y: nodeY + 48,
+          "text-anchor": "middle", "font-size": 16, "font-weight": 800, fill: "#5b2105"
+        }, `Transformer × ${config.nLayers}`));
+        transformer.appendChild(svgNode("text", {
+          x: x + widths.transformer / 2, y: nodeY + 72,
+          "text-anchor": "middle", "font-size": 10.5, fill: "#76411f"
+        }, "点击展开 Modules 查看每一层"));
+        svg.appendChild(transformer);
+        activateOnClickOrKey(transformer, () => setTopologyView("modules"));
+        attachBlockTooltip(
+          transformer,
+          tooltip,
+          `${config.nLayers} Transformer blocks · ${formatNumber(config.nLayers * blockParams)} estimated params`
+        );
+        x += widths.transformer;
+        addTopologyArrow(svg, x, x + gap, centerY);
+        x += gap;
+        addTopologyBox(svg, {
+          x, y: nodeY, width: widths.norm, height: nodeHeight,
+          fill: "#e8f6fc", stroke: "#56B4E9", lines: ["Final", "Norm"],
+          tooltip: `Final LayerNorm · ${formatNumber(2 * config.hiddenSize)} estimated params`
+        });
+        x += widths.norm;
+        addTopologyArrow(svg, x, x + gap, centerY);
+        x += gap;
+        addTopologyBox(svg, {
+          x, y: nodeY, width: widths.head, height: nodeHeight,
+          fill: "#e7f6f1", stroke: "#009E73", lines: ["Output", "Head"],
+          tooltip: config.tiedEmbeddings
+            ? "Output Head · weights tied to Input Embedding"
+            : `Output Head · ${formatNumber(estimates.untiedHead)} estimated params`
+        });
+        return svg;
+      }
+
+      function buildModulesSVG(tooltip) {
+        const config = topologyState.config;
+        const estimates = topologyState.estimates;
+        const layerNormPerBlock = 4 * config.hiddenSize;
+        const blockParams = estimates.attentionPerLayer + estimates.mlpPerLayer + layerNormPerBlock;
+        const height = 184;
+        const nodeY = 30;
+        const nodeHeight = 124;
+        const centerY = nodeY + nodeHeight / 2;
+        const blockWidth = 82;
+        const blockGap = 8;
+        const stageGap = 24;
+        const inputWidth = 100;
+        const normWidth = 96;
+        const headWidth = 90;
+        const blocksWidth = config.nLayers * blockWidth + (config.nLayers - 1) * blockGap;
+        const totalWidth = inputWidth + stageGap + blocksWidth + stageGap + normWidth + stageGap + headWidth;
+        const svg = svgNode("svg", {
+          class: "topology-svg",
+          viewBox: `0 0 ${totalWidth} ${height}`,
+          role: "img",
+          "aria-label": `${config.nLayers} 个 Transformer Block，每个包含 Attention、MLP 和 LayerNorm`
+        });
+        addTopologyMarker(svg);
+        addTopologyBox(svg, {
+          x: 0, y: nodeY, width: inputWidth, height: nodeHeight,
+          fill: "#edf7fb", stroke: "#0072B2", lines: ["Input", "Embedding"]
+        });
+        let x = inputWidth;
+        addTopologyArrow(svg, x, x + stageGap, centerY);
+        x += stageGap;
+        for (let layer = 0; layer < config.nLayers; layer += 1) {
+          const selected = topologyState.selectedLayer === layer;
+          const block = svgNode("g", {
+            class: "topology-block",
+            tabindex: 0,
+            role: "button",
+            "aria-label": `Layer ${layer}，点击查看详细投影`,
+            "data-layer": layer,
+            "data-params": blockParams
+          });
+          const blockText = `Layer ${layer} · ${formatNumber(blockParams)} estimated params\nAttention: ${formatNumber(estimates.attentionPerLayer)} · MLP: ${formatNumber(estimates.mlpPerLayer)} · LayerNorm: ${formatNumber(layerNormPerBlock)}`;
+          block.appendChild(svgNode("title", {}, blockText.replace("\n", ": ")));
+          block.appendChild(svgNode("rect", {
+            x, y: nodeY, width: blockWidth, height: nodeHeight, rx: 8,
+            fill: selected ? "#fff3e8" : "#ffffff",
+            stroke: selected ? "#a5410a" : "#0072B2",
+            "stroke-width": selected ? 1.8 : 1.15
+          }));
+          block.appendChild(svgNode("text", {
+            x: x + blockWidth / 2, y: nodeY + 17,
+            "text-anchor": "middle", "font-size": 9.5, "font-weight": 800, fill: "#173a45"
+          }, `Layer ${layer}`));
+          const children = [
+            { label: "Attention", y: nodeY + 27, fill: "#fff0d6", stroke: "#d58f00", color: "#6f4600" },
+            { label: "MLP", y: nodeY + 57, fill: "#e4f4ee", stroke: "#008f69", color: "#075a51" },
+            { label: "LayerNorm", y: nodeY + 87, fill: "#e5f3f9", stroke: "#419ac5", color: "#245b72" }
+          ];
+          for (const child of children) {
+            block.appendChild(svgNode("rect", {
+              x: x + 5, y: child.y, width: blockWidth - 10, height: 24, rx: 5,
+              fill: child.fill, stroke: child.stroke, "stroke-width": 0.8
+            }));
+            block.appendChild(svgNode("text", {
+              x: x + blockWidth / 2, y: child.y + 16,
+              "text-anchor": "middle", "font-size": child.label === "LayerNorm" ? 7.2 : 8.2,
+              "font-weight": 700, fill: child.color
+            }, child.label));
+          }
+          svg.appendChild(block);
+          attachBlockTooltip(block, tooltip, blockText);
+          activateOnClickOrKey(block, () => {
+            topologyState.selectedLayer = layer;
+            setTopologyView("deep");
+          });
+          x += blockWidth;
+          if (layer < config.nLayers - 1) {
+            addTopologyArrow(svg, x, x + blockGap, centerY);
+            x += blockGap;
+          }
+        }
+        addTopologyArrow(svg, x, x + stageGap, centerY);
+        x += stageGap;
+        addTopologyBox(svg, {
+          x, y: nodeY, width: normWidth, height: nodeHeight,
+          fill: "#e8f6fc", stroke: "#56B4E9", lines: ["Final", "Norm"]
+        });
+        x += normWidth;
+        addTopologyArrow(svg, x, x + stageGap, centerY);
+        x += stageGap;
+        addTopologyBox(svg, {
+          x, y: nodeY, width: headWidth, height: nodeHeight,
+          fill: "#e7f6f1", stroke: "#009E73", lines: ["Output", "Head"]
+        });
+        return svg;
+      }
+
+      function buildDeepSVG() {
+        const layer = topologyState.selectedLayer;
+        const specs = resolveProjectionSpecs();
+        const width = 1180;
+        const height = 440;
+        const svg = svgNode("svg", {
+          class: "topology-svg topology-deep-svg",
+          viewBox: `0 0 ${width} ${height}`,
+          role: "img",
+          "aria-label": `Layer ${layer} 的 q_proj、k_proj、v_proj、o_proj、c_fc、c_proj 详细投影`
+        });
+        addTopologyMarker(svg);
+        svg.appendChild(svgNode("text", {
+          x: 28, y: 30, "font-size": 16, "font-weight": 800, fill: "#14262d"
+        }, `Layer ${layer} · 详细投影`));
+        svg.appendChild(svgNode("text", {
+          x: width - 28, y: 30, "text-anchor": "end", "font-size": 10.5, fill: "#53666d"
+        }, "shape 来源：config 推导 / safetensors 张量"));
+
+        const rail = svgNode("path", {
+          class: "topology-arrow topology-residual-rail",
+          d: "M 79 217 V 402 H 1104 V 217",
+          "marker-end": "url(#topology-arrowhead)"
+        });
+        svg.appendChild(rail);
+        svg.appendChild(svgNode("text", {
+          x: 570, y: 424, "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: "#53666d"
+        }, "残差连接"));
+        addTopologyBox(svg, {
+          x: 22, y: 145, width: 114, height: 72,
+          fill: "#edf7fb", stroke: "#0072B2", lines: ["Layer", "input"]
+        });
+        addTopologyBox(svg, {
+          x: 1050, y: 145, width: 108, height: 72,
+          fill: "#e7f6f1", stroke: "#009E73", lines: ["Layer", "output"]
+        });
+        svg.appendChild(svgNode("text", {
+          x: 172, y: 70, "font-size": 12, "font-weight": 800, fill: "#6f4600"
+        }, "Attention projections"));
+        svg.appendChild(svgNode("text", {
+          x: 444, y: 246, "font-size": 12, "font-weight": 800, fill: "#075a51"
+        }, "MLP projections"));
+        svg.appendChild(svgNode("text", {
+          x: 854, y: 202, "font-size": 13, "font-weight": 800, fill: "#173a45"
+        }, "Attention → MLP"));
+
+        const positions = [
+          { x: 175, y: 86 }, { x: 345, y: 86 }, { x: 515, y: 86 }, { x: 685, y: 86 },
+          { x: 395, y: 262 }, { x: 665, y: 262 }
+        ];
+        const accents = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#D55E00", "#56B4E9"];
+        specs.forEach((spec, index) => {
+          const position = positions[index];
+          const group = svgNode("g", {
+            class: "topology-projection",
+            "data-projection": spec.name,
+            "data-shape": spec.shape.join("x"),
+            "data-params": spec.params
+          });
+          group.appendChild(svgNode("title", {}, `${spec.name} · ${spec.shape.join("×")} · ${formatNumber(spec.params)} params · ${spec.source}`));
+          group.appendChild(svgNode("rect", {
+            x: position.x, y: position.y, width: 145, height: 92, rx: 9,
+            fill: "#ffffff", stroke: accents[index], "stroke-width": 1.25
+          }));
+          group.appendChild(svgNode("text", {
+            x: position.x + 72.5, y: position.y + 25, "text-anchor": "middle",
+            "font-size": 12, "font-weight": 800, fill: "#14262d"
+          }, spec.name));
+          group.appendChild(svgNode("text", {
+            x: position.x + 72.5, y: position.y + 52, "text-anchor": "middle",
+            "font-size": 12, "font-weight": 700, fill: "#29434c"
+          }, spec.shape.join("×")));
+          group.appendChild(svgNode("text", {
+            x: position.x + 72.5, y: position.y + 74, "text-anchor": "middle",
+            "font-size": 10.5, fill: "#53666d"
+          }, `${formatNumber(spec.params)} params`));
+          svg.appendChild(group);
+        });
+        const paths = [
+          "M 136 181 H 152 V 70 H 247 V 86",
+          "M 152 70 H 417 V 86",
+          "M 152 70 H 587 V 86",
+          "M 247 178 V 198 H 757 V 178",
+          "M 417 178 V 198",
+          "M 587 178 V 198",
+          "M 757 178 V 218 H 467 V 262",
+          "M 540 308 H 665",
+          "M 810 308 H 940 V 217 H 1050"
+        ];
+        paths.forEach((d) => svg.appendChild(svgNode("path", {
+          class: "topology-arrow", d, "marker-end": "url(#topology-arrowhead)"
+        })));
+        return svg;
+      }
+
+      function renderCurrentTopologyView() {
+        const tooltip = createTopologyTooltip();
+        let svg;
+        let minimumWidth = 0;
+        if (topologyState.view === "modules") {
+          svg = buildModulesSVG(tooltip);
+          minimumWidth = topologyState.config.nLayers > 16
+            ? Math.min(1400, topologyState.config.nLayers * 78)
+            : 0;
+        } else if (topologyState.view === "deep") {
+          svg = buildDeepSVG();
+          minimumWidth = 900;
+        } else {
+          svg = buildOverviewSVG(tooltip);
+        }
+        mountTopologyView(svg, tooltip, topologyState.view, minimumWidth);
+      }
+
+      function renderTopology(config, estimates, rawConfig = null, tensors = [], measurement = null) {
+        topologyState.view = "overview";
+        topologyState.selectedLayer = null;
+        topologyState.config = config;
+        topologyState.estimates = estimates;
+        topologyState.rawConfig = rawConfig;
+        topologyState.tensors = tensors;
+        topologyState.measurement = measurement;
+        renderCurrentTopologyView();
       }
 
       function hideError() {
@@ -3132,7 +3640,7 @@
           lint: lintResults
         };
         resetAIForEvidence(aiEvidence, lintResults);
-        renderTopology(config, estimates);
+        renderTopology(config, estimates, rawConfig, tensors, measurement);
       }
 
       function loadConfigObject(config, sourceName = "config.json") {
@@ -3346,6 +3854,12 @@
         folderInput.click();
       });
       aiAnalyzeButton.addEventListener("click", runAIAnalysis);
+      for (const button of topologyTabButtons) {
+        button.addEventListener("click", () => {
+          if (!button.disabled) setTopologyView(button.dataset.topologyView);
+        });
+      }
+      topologyBackModules.addEventListener("click", () => setTopologyView("modules"));
       aiAPISave.addEventListener("click", () => {
         try {
           const requestConfig = resolveAPIRequestConfig();
