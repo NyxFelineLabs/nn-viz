@@ -1,0 +1,3179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <!--
+    WebLLM CDN verified 2026-12-27:
+      https://esm.run/@mlc-ai/web-llm@0.2.89
+      -> https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm
+    Selected prebuilt model: Llama-3.2-1B-Instruct-q4f16_1-MLC
+    Its wasm library is rewritten to the pinned jsDelivr GitHub mirror below;
+    model weights remain on huggingface.co.
+    E2 note: openai-compatible endpoints are user supplied at runtime. CSP meta
+    policies cannot be safely loosened after enforcement, so connect-src allows
+    HTTPS only. The page sends the key only to the explicitly selected endpoint.
+  -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.plot.ly https://esm.run https://cdn.jsdelivr.net; img-src data: blob:; connect-src https:">
+  <title>nnviz · 模型结构查看器</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --ink: #20252b;
+      --muted: #5d6670;
+      --line: #d9e0e6;
+      --paper: #ffffff;
+      --canvas: #f3f5f7;
+      --blue: #0072b2;
+      --sky: #56b4e9;
+      --green: #009e73;
+      --orange: #e69f00;
+      --vermillion: #d55e00;
+      --ink-blue: #003b5c;
+      --danger: #a33a2b;
+      --danger-bg: #fff4f1;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--canvas);
+      font-family: Inter, "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    button, input { font: inherit; }
+    .page {
+      width: min(1120px, 100%);
+      margin: 0 auto;
+      padding: 28px 22px 34px;
+    }
+    .masthead {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 22px;
+      margin-bottom: 18px;
+    }
+    .eyebrow {
+      margin: 0 0 4px;
+      color: var(--blue);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(27px, 4vw, 40px);
+      line-height: 1.12;
+      letter-spacing: -0.035em;
+    }
+    .lede {
+      max-width: 680px;
+      margin: 8px 0 0;
+      color: var(--muted);
+    }
+    .local-badge {
+      flex: 0 0 auto;
+      margin-top: 5px;
+      padding: 5px 10px;
+      color: var(--ink-blue);
+      background: #e8f3f8;
+      border: 1px solid #c7dfe9;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+    }
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      box-shadow: 0 5px 18px rgba(30, 46, 58, 0.045);
+    }
+    .upload-card { padding: 13px; }
+    .drop-zone {
+      display: flex;
+      min-height: 205px;
+      padding: 28px;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      text-align: center;
+      border: 2px dashed #83b7d4;
+      border-radius: 8px;
+      background: #f8fcfe;
+      outline: none;
+      cursor: pointer;
+    }
+    .drop-zone:focus-visible,
+    .drop-zone.is-dragging {
+      border-color: var(--blue);
+      background: #eef8fc;
+      box-shadow: 0 0 0 3px rgba(86, 180, 233, 0.22);
+    }
+    .drop-zone.is-dragging { transform: translateY(-1px); }
+    .drop-mark {
+      display: grid;
+      width: 44px;
+      height: 44px;
+      margin-bottom: 11px;
+      place-items: center;
+      color: var(--blue);
+      background: #e3f2f8;
+      border-radius: 10px;
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1;
+    }
+    .drop-title { margin: 0; font-size: 17px; font-weight: 700; }
+    .drop-help { margin: 5px 0 16px; color: var(--muted); font-size: 12px; }
+    .button-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; }
+    .button {
+      min-width: 112px;
+      padding: 8px 15px;
+      color: white;
+      background: var(--blue);
+      border: 1px solid var(--blue);
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 700;
+    }
+    .button:hover { background: #005f95; border-color: #005f95; }
+    .button:focus-visible {
+      outline: 3px solid rgba(86, 180, 233, 0.42);
+      outline-offset: 2px;
+    }
+    .button.secondary {
+      color: var(--ink-blue);
+      background: white;
+      border-color: #9cc4d9;
+    }
+    .button.secondary:hover { background: #edf7fb; border-color: var(--blue); }
+    .drop-status {
+      min-height: 18px;
+      margin: 8px 2px 0;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .alert {
+      margin-top: 14px;
+      padding: 13px 15px;
+      color: #6e271d;
+      background: var(--danger-bg);
+      border: 1px solid #e9bdb4;
+      border-left: 4px solid var(--vermillion);
+      border-radius: 7px;
+    }
+    .alert h2 { margin: 0 0 3px; font-size: 14px; }
+    .alert p { margin: 0; }
+    .alert ul { margin: 7px 0 0; padding-left: 20px; font-size: 12px; }
+    .result { margin-top: 18px; overflow: hidden; }
+    .result-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 15px 17px 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    .result-kicker {
+      margin: 0 0 1px;
+      color: var(--green);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+    }
+    .result h2 { margin: 0; font-size: 19px; line-height: 1.25; }
+    .source-file {
+      max-width: 46%;
+      padding: 4px 8px;
+      color: var(--muted);
+      background: #f1f4f6;
+      border-radius: 5px;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 10px;
+      overflow-wrap: anywhere;
+    }
+    .result-body { padding: 16px 17px 18px; }
+    .section-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 8px;
+      font-size: 13px;
+      letter-spacing: 0.025em;
+    }
+    .estimated-badge {
+      padding: 2px 7px;
+      color: #754500;
+      background: #fff3cf;
+      border: 1px solid #efd58a;
+      border-radius: 999px;
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .estimated-badge.has-measurement {
+      color: #0b5a43;
+      background: #e4f5ef;
+      border-color: #acdccc;
+    }
+    .field-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+    .field {
+      min-width: 0;
+      padding: 9px 10px;
+      background: #f7f9fa;
+      border: 1px solid #e2e7eb;
+      border-radius: 6px;
+    }
+    .field.wide { grid-column: span 2; }
+    .field-label {
+      display: block;
+      margin-bottom: 2px;
+      color: var(--muted);
+      font-size: 10px;
+      letter-spacing: 0.025em;
+    }
+    .field-value {
+      display: block;
+      font-size: 15px;
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+    .field-note { display: block; margin-top: 1px; color: var(--muted); font-size: 9px; }
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 9px 11px; text-align: left; vertical-align: top; }
+    th {
+      color: var(--muted);
+      background: #f6f8f9;
+      border-bottom: 1px solid var(--line);
+      font-size: 10px;
+      letter-spacing: 0.035em;
+      text-transform: uppercase;
+    }
+    tbody tr + tr td { border-top: 1px solid #e8ecef; }
+    td:first-child { font-weight: 650; }
+    td:nth-child(2), th:nth-child(2),
+    td:nth-child(3), th:nth-child(3) {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    td:last-child { color: var(--muted); font-size: 11px; }
+    .measured-empty { color: #8a949d; }
+    .mismatch-row td {
+      background: #fff7ed;
+      border-top-color: #f1d3a6;
+      border-bottom-color: #f1d3a6;
+    }
+    .mismatch-row td:nth-child(3) { color: #9c4100; font-weight: 800; }
+    .difference-flag {
+      display: block;
+      margin-top: 2px;
+      color: #b34a00;
+      font-size: 9px;
+      font-weight: 700;
+    }
+    .measurement-warning {
+      margin-top: 9px;
+      padding: 8px 10px;
+      color: #713600;
+      background: #fff4e3;
+      border: 1px solid #efd0a2;
+      border-left: 3px solid var(--orange);
+      border-radius: 6px;
+      font-size: 11px;
+    }
+    .lint-summary {
+      flex: 0 0 auto;
+      padding: 5px 9px;
+      color: #29475b;
+      background: #eef5f9;
+      border: 1px solid #d1e2eb;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .lint-table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+    }
+    .lint-table { min-width: 820px; }
+    .lint-table th:nth-child(2),
+    .lint-table td:nth-child(2) {
+      width: 74px;
+      text-align: center;
+      white-space: nowrap;
+    }
+    .lint-table td:nth-child(3) { min-width: 190px; font-size: 11px; }
+    .lint-table td:nth-child(4) { min-width: 260px; color: var(--muted); font-size: 11px; }
+    .lint-status {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      font-weight: 800;
+    }
+    .lint-pass td:first-child { box-shadow: inset 3px 0 0 var(--green); }
+    .lint-fail td:first-child { box-shadow: inset 3px 0 0 var(--vermillion); }
+    .lint-neutral td:first-child { box-shadow: inset 3px 0 0 var(--orange); }
+    .lint-note { line-height: 1.45; }
+    .ai-controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .ai-engine-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 11px;
+    }
+    .ai-engine-row label { font-size: 11px; font-weight: 800; }
+    .ai-engine-select,
+    .ai-api-field input,
+    .ai-api-field select {
+      min-height: 34px;
+      padding: 6px 9px;
+      color: var(--ink);
+      background: white;
+      border: 1px solid #b9c6cf;
+      border-radius: 6px;
+    }
+    .ai-api-settings {
+      margin-bottom: 12px;
+      padding: 11px;
+      background: #f7fafb;
+      border: 1px solid #dce6ec;
+      border-radius: 7px;
+    }
+    .ai-api-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px;
+    }
+    .ai-api-field { display: grid; gap: 4px; }
+    .ai-api-field.wide { grid-column: 1 / -1; }
+    .ai-api-field span { color: #44535e; font-size: 10px; font-weight: 700; }
+    .ai-api-field input,
+    .ai-api-field select { width: 100%; }
+    .ai-api-note { margin: 8px 0 0; color: var(--muted); font-size: 9px; }
+    .ai-run-button {
+      padding: 8px 15px;
+      color: white;
+      background: var(--blue);
+      border: 1px solid var(--blue);
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 800;
+    }
+    .ai-run-button:hover { background: #005f95; }
+    .ai-run-button:disabled { cursor: wait; opacity: 0.62; }
+    .ai-run-button:focus-visible {
+      outline: 3px solid rgba(86, 180, 233, 0.42);
+      outline-offset: 2px;
+    }
+    .ai-status-text { color: var(--muted); font-size: 11px; }
+    .ai-status-text.error { color: var(--danger); font-weight: 700; }
+    .ai-loading {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      margin-top: 12px;
+      padding: 10px 11px;
+      background: #f5f9fb;
+      border: 1px solid #dbe7ee;
+      border-radius: 7px;
+    }
+    .ai-spinner {
+      flex: 0 0 auto;
+      width: 20px;
+      height: 20px;
+      border: 2px solid #c9dce7;
+      border-top-color: var(--blue);
+      border-radius: 50%;
+      animation: nnviz-spin 0.8s linear infinite;
+    }
+    @keyframes nnviz-spin { to { transform: rotate(360deg); } }
+    .ai-loading-copy { flex: 1 1 auto; min-width: 0; }
+    .ai-loading-title { margin: 0 0 5px; font-size: 11px; font-weight: 700; }
+    .ai-progress {
+      display: block;
+      width: 100%;
+      height: 9px;
+      accent-color: var(--blue);
+    }
+    .ai-progress-detail {
+      min-height: 16px;
+      margin: 3px 0 0;
+      color: var(--muted);
+      font-size: 9px;
+      overflow-wrap: anywhere;
+    }
+    .ai-result { display: grid; gap: 11px; margin-top: 13px; }
+    .ai-summary-card,
+    .ai-list-card,
+    .ai-verdict {
+      padding: 11px 12px;
+      background: #fafcfd;
+      border: 1px solid #dfe7ec;
+      border-radius: 7px;
+    }
+    .ai-result h3 { margin: 0 0 5px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
+    .ai-result p { margin: 0; }
+    .ai-strengths { margin: 0; padding-left: 20px; }
+    .ai-strengths li + li { margin-top: 3px; }
+    .ai-improvements { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    .ai-improvement {
+      padding: 10px 11px;
+      background: white;
+      border: 1px solid #dce5ea;
+      border-left: 3px solid var(--orange);
+      border-radius: 6px;
+    }
+    .ai-improvement h4 { margin: 0 0 5px; font-size: 13px; }
+    .ai-improvement p { margin: 3px 0; font-size: 11px; }
+    .ai-improvement strong { color: #34434e; }
+    .ai-lint-ref {
+      display: inline-block;
+      margin-top: 5px;
+      padding: 2px 6px;
+      color: #29475b;
+      background: #eaf3f8;
+      border-radius: 4px;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 9px;
+    }
+    .ai-verdict {
+      color: #17384d;
+      background: #eef7fb;
+      border-color: #c4ddea;
+      border-left: 4px solid var(--blue);
+      font-weight: 700;
+    }
+    .ai-warnings {
+      margin-top: 9px;
+      padding: 8px 10px;
+      color: #704000;
+      background: #fff5e4;
+      border: 1px solid #efd3a5;
+      border-radius: 6px;
+      font-size: 10px;
+    }
+    .ai-warnings ul { margin: 4px 0 0; padding-left: 20px; }
+    .ai-export-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 11px;
+    }
+    .ai-export-button {
+      padding: 7px 11px;
+      color: var(--ink-blue);
+      background: white;
+      border: 1px solid #96bfd4;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .ai-export-button:hover { background: #edf7fb; }
+    .total-row td {
+      color: var(--ink-blue);
+      background: #eef7fb;
+      border-top: 2px solid #b9d9e8;
+      font-size: 14px;
+      font-weight: 800 !important;
+    }
+    .total-note { display: block; color: var(--muted); font-size: 10px; font-weight: 400; }
+    .assumptions {
+      margin: 11px 0 0;
+      padding: 9px 11px 9px 28px;
+      color: var(--muted);
+      background: #fafbfc;
+      border-radius: 6px;
+      font-size: 10px;
+    }
+    .assumptions li + li { margin-top: 2px; }
+    .visual-stack {
+      display: grid;
+      gap: 18px;
+      margin-top: 18px;
+    }
+    .visual-card { overflow: hidden; }
+    .visual-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 15px 17px 11px;
+      border-bottom: 1px solid var(--line);
+    }
+    .visual-header h2 { margin: 0; font-size: 18px; line-height: 1.25; }
+    .visual-kicker {
+      margin: 0 0 1px;
+      color: var(--blue);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+    }
+    .visual-note {
+      max-width: 560px;
+      margin: 3px 0 0;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .visual-body { padding: 13px 17px 17px; }
+    .budget-chart {
+      width: 100%;
+      height: 330px;
+      margin-bottom: 13px;
+    }
+    .chart-fallback {
+      display: grid;
+      height: 100%;
+      place-items: center;
+      color: var(--muted);
+      text-align: center;
+    }
+    .topology {
+      position: relative;
+      min-height: 184px;
+      padding: 48px 6px 4px;
+      overflow-x: auto;
+      background: #fafcfd;
+      border: 1px solid #e2e8ec;
+      border-radius: 8px;
+    }
+    .topology-frame { min-width: 600px; }
+    .topology-svg { display: block; width: 100%; height: auto; overflow: visible; }
+    .topology-node rect { stroke-width: 1.25; }
+    .topology-node text { fill: var(--ink); font-family: "Segoe UI", "Microsoft YaHei", Arial, sans-serif; }
+    .topology-block { cursor: default; outline: none; }
+    .topology-block:focus > rect:first-of-type { stroke: var(--blue); stroke-width: 2.5; }
+    .topology-arrow { stroke: #7b8a96; stroke-width: 1.35; fill: none; }
+    .topology-tooltip {
+      position: absolute;
+      z-index: 5;
+      width: max-content;
+      max-width: 300px;
+      padding: 7px 9px;
+      color: white;
+      background: #18384b;
+      border-radius: 6px;
+      box-shadow: 0 5px 18px rgba(20, 42, 56, 0.2);
+      font-size: 10px;
+      line-height: 1.45;
+      white-space: pre-line;
+      pointer-events: none;
+      transform: translateX(-50%);
+    }
+    .topology-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 16px;
+      margin: 9px 2px 0;
+      color: var(--muted);
+      font-size: 10px;
+    }
+    .legend-key { display: inline-flex; align-items: center; gap: 5px; }
+    .legend-swatch { width: 9px; height: 9px; border-radius: 2px; }
+    .privacy {
+      margin: 14px 2px 0;
+      color: var(--muted);
+      font-size: 10px;
+      text-align: center;
+    }
+    @media (max-width: 760px) {
+      .page { padding: 20px 13px 28px; }
+      .masthead { flex-direction: column; gap: 8px; }
+      .local-badge { margin-top: 0; }
+      .field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .field.wide { grid-column: span 2; }
+      .result-header { align-items: flex-start; flex-direction: column; }
+      .source-file { max-width: 100%; }
+      .visual-header { flex-direction: column; }
+      .budget-chart { height: 310px; }
+      .ai-improvements { grid-template-columns: 1fr; }
+      .ai-api-grid { grid-template-columns: 1fr; }
+      .ai-api-field.wide { grid-column: auto; }
+    }
+    @media (max-width: 460px) {
+      .field-grid { grid-template-columns: 1fr; }
+      .field.wide { grid-column: auto; }
+      .drop-zone { padding: 24px 14px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="masthead">
+      <div>
+        <p class="eyebrow">nnviz · local config inspector</p>
+        <h1>模型结构查看器</h1>
+        <p class="lede">读取本地 <code>config.json</code>，查看 Transformer 结构字段，并按常见 GPT-2 架构假设估算参数构成。</p>
+      </div>
+      <span class="local-badge">LOCAL ONLY</span>
+    </header>
+
+    <section class="card upload-card" aria-label="配置上传">
+      <div id="drop-zone" class="drop-zone" role="button" tabindex="0"
+           aria-label="拖放 config.json 或模型文件夹，或按回车选择文件">
+        <div class="drop-mark" aria-hidden="true">＋</div>
+        <p class="drop-title">拖放 config.json、safetensors 或整个模型文件夹</p>
+        <p class="drop-help">可同时选择多个 safetensors 分片；文件夹内会递归查找配置文件与权重头部</p>
+        <div class="button-row">
+          <button id="choose-file" class="button" type="button">选择文件</button>
+          <button id="choose-folder" class="button secondary" type="button">选择文件夹</button>
+        </div>
+      </div>
+      <input id="file-input" type="file"
+             accept=".json,.safetensors,.pt,.pth,application/json" multiple hidden>
+      <input id="folder-input" type="file" webkitdirectory multiple hidden>
+      <p id="drop-status" class="drop-status" aria-live="polite">尚未选择配置</p>
+    </section>
+
+    <section id="error-panel" class="alert" role="alert" hidden>
+      <h2>无法读取模型配置</h2>
+      <p id="error-message"></p>
+      <ul id="error-details"></ul>
+    </section>
+
+    <section id="result" class="card result" aria-live="polite" hidden>
+      <div class="result-header">
+        <div>
+          <p class="result-kicker">Configuration loaded</p>
+          <h2 id="result-model">模型配置</h2>
+        </div>
+        <span id="source-file" class="source-file"></span>
+      </div>
+      <div class="result-body">
+        <h3 class="section-title">结构字段</h3>
+        <div id="field-grid" class="field-grid"></div>
+      </div>
+    </section>
+
+    <div id="visual-stack" class="visual-stack" hidden>
+      <section class="card visual-card" aria-label="参数预算图">
+        <div class="visual-header">
+          <div>
+            <p class="visual-kicker">Estimated allocation</p>
+            <h2>参数预算</h2>
+            <p class="visual-note">按配置估算模块级参数规模，并在提供 safetensors 时对照文件头中的实测张量参数。</p>
+          </div>
+          <span id="budget-source-badge" class="estimated-badge">estimated only</span>
+        </div>
+        <div class="visual-body">
+          <div id="budget-chart" class="budget-chart" role="img"
+               aria-label="Embedding、Attention、MLP、LayerNorm 参数预算水平条形图"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>组成</th><th>estimated</th><th>measured</th><th>计算口径</th></tr>
+              </thead>
+              <tbody id="parameter-rows"></tbody>
+            </table>
+          </div>
+          <div id="measurement-warning" class="measurement-warning" role="status" hidden></div>
+          <ul id="assumptions" class="assumptions"></ul>
+        </div>
+      </section>
+
+      <section class="card visual-card" aria-label="Architecture Lint">
+        <div class="visual-header">
+          <div>
+            <p class="visual-kicker">Modern architecture checks</p>
+            <h2>Architecture Lint</h2>
+            <p class="visual-note">基于 config 与已解析 safetensors 张量名的确定性检查，不调用 LLM，也不修改配置。</p>
+          </div>
+          <span id="lint-summary" class="lint-summary">通过 0/6，未通过 0/6</span>
+        </div>
+        <div class="visual-body">
+          <div class="lint-table-wrap">
+            <table class="lint-table">
+              <thead>
+                <tr><th>规则名</th><th>状态</th><th>当前值</th><th>说明 / 建议</th></tr>
+              </thead>
+              <tbody id="lint-rows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="card visual-card" id="ai-analysis-panel" aria-label="AI 分析">
+        <div class="visual-header">
+          <div>
+            <p class="visual-kicker">Local WebGPU inference</p>
+            <h2>AI 分析</h2>
+            <p class="visual-note">使用浏览器内 WebLLM 或用户自选 API，根据同一份结构化证据生成架构建议；不会自动修改配置。</p>
+          </div>
+          <span class="local-badge">WEBLLM · LOCAL</span>
+        </div>
+        <div class="visual-body">
+          <div class="ai-engine-row">
+            <label for="ai-engine-select">分析引擎</label>
+            <select id="ai-engine-select" class="ai-engine-select">
+              <option value="webllm">WebLLM（免费）</option>
+              <option value="api">我的 API</option>
+            </select>
+          </div>
+
+          <div id="ai-api-settings" class="ai-api-settings" hidden>
+            <div class="ai-api-grid">
+              <label class="ai-api-field">
+                <span>Provider</span>
+                <select id="ai-api-provider">
+                  <option value="openai">openai</option>
+                  <option value="anthropic">anthropic</option>
+                  <option value="openai-compatible">openai-compatible</option>
+                </select>
+              </label>
+              <label class="ai-api-field">
+                <span>模型 ID</span>
+                <input id="ai-api-model" type="text" value="gpt-4o-mini" autocomplete="off">
+              </label>
+              <label class="ai-api-field wide">
+                <span>API key</span>
+                <input id="ai-api-key" type="password" autocomplete="off" placeholder="仅保存在当前浏览器 localStorage">
+              </label>
+              <label id="ai-api-endpoint-field" class="ai-api-field wide" hidden>
+                <span>自定义 endpoint（HTTPS，完整 chat completions URL）</span>
+                <input id="ai-api-endpoint" type="url" placeholder="https://example.com/v1/chat/completions" autocomplete="off">
+              </label>
+            </div>
+            <p class="ai-api-note">key 仅保存在 localStorage 的 <code>nnviz_api_key</code>，并且只在点击分析时发送到所选 provider endpoint。</p>
+          </div>
+
+          <div class="ai-controls">
+            <button id="ai-analyze-button" class="ai-run-button" type="button">AI 分析</button>
+            <span id="ai-status-text" class="ai-status-text" role="status">点击按钮后首次会下载并缓存模型</span>
+          </div>
+
+          <div id="ai-loading" class="ai-loading" hidden>
+            <span class="ai-spinner" aria-hidden="true"></span>
+            <div class="ai-loading-copy">
+              <p id="ai-loading-title" class="ai-loading-title">正在加载模型…</p>
+              <progress id="ai-progress" class="ai-progress" max="100" value="0"></progress>
+              <p id="ai-progress-detail" class="ai-progress-detail"></p>
+            </div>
+          </div>
+
+          <div id="ai-result" class="ai-result" hidden></div>
+          <div id="ai-warnings" class="ai-warnings" role="status" hidden></div>
+          <div id="ai-export-actions" class="ai-export-actions" hidden>
+            <button id="ai-export-markdown" class="ai-export-button" type="button">导出 Markdown</button>
+            <button id="ai-export-html" class="ai-export-button" type="button">导出完整 HTML</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card visual-card" aria-label="模型结构拓扑">
+        <div class="visual-header">
+          <div>
+            <p class="visual-kicker">Dataflow overview</p>
+            <h2>结构拓扑</h2>
+            <p class="visual-note">每个 Block 包含 Attention 与 MLP；悬停或聚焦 Block 可查看该层估算参数。</p>
+          </div>
+        </div>
+        <div class="visual-body">
+          <div id="topology" class="topology"></div>
+          <div class="topology-legend" aria-label="颜色图例">
+            <span class="legend-key"><span class="legend-swatch" style="background:#0072b2"></span>Embedding / 主干</span>
+            <span class="legend-key"><span class="legend-swatch" style="background:#e69f00"></span>Attention</span>
+            <span class="legend-key"><span class="legend-swatch" style="background:#009e73"></span>MLP / Output</span>
+            <span class="legend-key"><span class="legend-swatch" style="background:#56b4e9"></span>LayerNorm</span>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <p class="privacy">文件只在当前浏览器标签页内解析，不上传、不联网。</p>
+  </main>
+
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+  <script>
+    (() => {
+      "use strict";
+
+      const byId = (id) => document.getElementById(id);
+      const dropZone = byId("drop-zone");
+      const fileInput = byId("file-input");
+      const folderInput = byId("folder-input");
+      const chooseFile = byId("choose-file");
+      const chooseFolder = byId("choose-folder");
+      const dropStatus = byId("drop-status");
+      const errorPanel = byId("error-panel");
+      const errorMessage = byId("error-message");
+      const errorDetails = byId("error-details");
+      const result = byId("result");
+      const resultModel = byId("result-model");
+      const sourceFile = byId("source-file");
+      const fieldGrid = byId("field-grid");
+      const parameterRows = byId("parameter-rows");
+      const assumptionsList = byId("assumptions");
+      const visualStack = byId("visual-stack");
+      const budgetChart = byId("budget-chart");
+      const topology = byId("topology");
+      const budgetSourceBadge = byId("budget-source-badge");
+      const measurementWarning = byId("measurement-warning");
+      const lintSummary = byId("lint-summary");
+      const lintRows = byId("lint-rows");
+      const aiAnalyzeButton = byId("ai-analyze-button");
+      const aiStatusText = byId("ai-status-text");
+      const aiLoading = byId("ai-loading");
+      const aiLoadingTitle = byId("ai-loading-title");
+      const aiProgress = byId("ai-progress");
+      const aiProgressDetail = byId("ai-progress-detail");
+      const aiResult = byId("ai-result");
+      const aiWarnings = byId("ai-warnings");
+      const aiEngineSelect = byId("ai-engine-select");
+      const aiAPISettings = byId("ai-api-settings");
+      const aiAPIProvider = byId("ai-api-provider");
+      const aiAPIModel = byId("ai-api-model");
+      const aiAPIKey = byId("ai-api-key");
+      const aiAPIEndpointField = byId("ai-api-endpoint-field");
+      const aiAPIEndpoint = byId("ai-api-endpoint");
+      const aiExportActions = byId("ai-export-actions");
+      const aiExportMarkdown = byId("ai-export-markdown");
+      const aiExportHtml = byId("ai-export-html");
+
+      let dragDepth = 0;
+      // Verified 2026-12-27: https://esm.run/@mlc-ai/web-llm@0.2.89 redirects to
+      // https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm.
+      // Selected from prebuiltAppConfig: Llama-3.2-1B-Instruct-q4f16_1-MLC.
+      const WEBLLM_CDN_URL = "https://esm.run/@mlc-ai/web-llm@0.2.89";
+      const AI_MODEL_ID = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+      let webLLMModulePromise = null;
+      let activeAIEngine = null;
+      let activeAIEngineModel = null;
+      let currentAIEvidence = null;
+      let currentLintResults = [];
+      let aiBusy = false;
+      let currentExportSnapshot = null;
+      let lastAIAnalysis = null;
+      let lastAIAnalysisSource = "";
+
+      class ConfigValidationError extends Error {
+        constructor(message, details) {
+          super(message);
+          this.name = "ConfigValidationError";
+          this.details = details;
+        }
+      }
+
+      function formatNumber(value) {
+        return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value);
+      }
+
+      function hasOwn(object, key) {
+        return Object.prototype.hasOwnProperty.call(object, key);
+      }
+
+      function pick(config, keys) {
+        for (const key of keys) {
+          if (hasOwn(config, key) && config[key] !== null && config[key] !== undefined) {
+            return { key, value: config[key] };
+          }
+        }
+        return null;
+      }
+
+      function positiveInteger(picked) {
+        if (picked === null) return null;
+        const value = picked.value;
+        if (typeof value !== "number" || !Number.isFinite(value) ||
+            !Number.isInteger(value) || value <= 0) {
+          return null;
+        }
+        return value;
+      }
+
+      function normalizeConfig(config) {
+        if (config === null || typeof config !== "object" || Array.isArray(config)) {
+          throw new ConfigValidationError("config.json 顶层必须是一个 JSON 对象。", []);
+        }
+
+        const details = [];
+        const typePick = pick(config, ["model_type", "modelType"]);
+        let modelType = typeof typePick?.value === "string" ? typePick.value.trim() : "";
+        if (!modelType && Array.isArray(config.architectures) &&
+            typeof config.architectures[0] === "string") {
+          modelType = config.architectures[0].trim();
+        }
+        if (!modelType) details.push("缺少模型类型：model_type 或 architectures[0]。");
+
+        const layersPick = pick(config, ["n_layer", "num_hidden_layers", "num_layers", "n_layers"]);
+        const headsPick = pick(config, ["n_head", "num_attention_heads", "num_heads", "n_heads"]);
+        const hiddenPick = pick(config, ["hidden_size", "n_embd", "d_model"]);
+        const embdPick = pick(config, ["n_embd", "hidden_size", "d_model"]);
+        const vocabPick = pick(config, ["vocab_size"]);
+        const nLayers = positiveInteger(layersPick);
+        const nHeads = positiveInteger(headsPick);
+        const hiddenSize = positiveInteger(hiddenPick);
+        const nEmbd = positiveInteger(embdPick);
+        const vocabSize = positiveInteger(vocabPick);
+
+        if (nLayers === null) {
+          details.push(layersPick ? `${layersPick.key} 必须是正整数。` : "缺少 n_layers（如 n_layer / num_hidden_layers）。");
+        }
+        if (nHeads === null) {
+          details.push(headsPick ? `${headsPick.key} 必须是正整数。` : "缺少 n_heads（如 n_head / num_attention_heads）。");
+        }
+        if (hiddenSize === null) {
+          details.push(hiddenPick ? `${hiddenPick.key} 必须是正整数。` : "缺少 hidden_size（如 n_embd / d_model）。");
+        }
+        if (nEmbd === null) {
+          details.push(embdPick ? `${embdPick.key} 必须是正整数。` : "缺少 n_embd。");
+        }
+        if (vocabSize === null) {
+          details.push(vocabPick ? "vocab_size 必须是正整数。" : "缺少 vocab_size。");
+        }
+
+        if (hiddenSize !== null && nHeads !== null && hiddenSize % nHeads !== 0) {
+          details.push(`hidden_size (${hiddenSize}) 必须能被 n_heads (${nHeads}) 整除。`);
+        }
+        if (details.length > 0) {
+          throw new ConfigValidationError("配置缺少必要字段或字段值无效。", details);
+        }
+
+        const innerPick = pick(config, ["n_inner", "intermediate_size", "ffn_dim", "ff_dim"]);
+        const explicitIntermediate = positiveInteger(innerPick);
+        if (innerPick !== null && explicitIntermediate === null) {
+          details.push(`${innerPick.key} 必须是正整数或 null。`);
+          throw new ConfigValidationError("配置中的 intermediate size 无效。", details);
+        }
+        const intermediateSize = explicitIntermediate ?? 4 * hiddenSize;
+        const intermediateSource = explicitIntermediate === null
+          ? "按 4 × hidden_size 推导"
+          : `来自 ${innerPick.key}`;
+
+        const positionsPick = pick(config, [
+          "n_positions", "max_position_embeddings", "n_ctx", "max_seq_len", "seq_length"
+        ]);
+        const positionSize = positiveInteger(positionsPick) ?? 0;
+        const attentionBias = config.attention_bias !== false;
+        const mlpBias = config.mlp_bias !== false;
+        const tiedEmbeddings = config.tie_word_embeddings !== false;
+
+        return {
+          modelType,
+          nLayers,
+          nHeads,
+          hiddenSize,
+          nEmbd: nEmbd ?? hiddenSize,
+          vocabSize,
+          intermediateSize,
+          intermediateSource,
+          positionSize,
+          attentionBias,
+          mlpBias,
+          tiedEmbeddings,
+          sourceAliases: {
+            layers: layersPick.key,
+            heads: headsPick.key,
+            hidden: hiddenPick.key
+          }
+        };
+      }
+
+      function estimateParameters(config) {
+        const h = config.hiddenSize;
+        const m = config.intermediateSize;
+        const positions = config.positionSize;
+        const embedding = (config.vocabSize + positions) * h;
+        const attentionPerLayer = 4 * h * h + (config.attentionBias ? 4 * h : 0);
+        const mlpPerLayer = 2 * h * m + (config.mlpBias ? m + h : 0);
+        const layerNorm = (2 * config.nLayers + 1) * 2 * h;
+        const untiedHead = config.tiedEmbeddings ? 0 : config.vocabSize * h;
+        const total = embedding
+          + config.nLayers * attentionPerLayer
+          + config.nLayers * mlpPerLayer
+          + layerNorm
+          + untiedHead;
+
+        return {
+          embedding,
+          attentionPerLayer,
+          mlpPerLayer,
+          layerNorm,
+          untiedHead,
+          total
+        };
+      }
+
+      function formatCompact(value) {
+        if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)}B`;
+        if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+        if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
+        return String(Math.round(value));
+      }
+
+      function parameterGroups(config, estimates) {
+        const groups = [
+          {
+            name: "Embedding",
+            params: estimates.embedding,
+            color: "#0072B2",
+            detail: "token + position embeddings"
+          },
+          {
+            name: `Attention (${config.nLayers} layers)`,
+            params: config.nLayers * estimates.attentionPerLayer,
+            color: "#E69F00",
+            detail: "all Q/K/V and output projections"
+          },
+          {
+            name: `MLP (${config.nLayers} layers)`,
+            params: config.nLayers * estimates.mlpPerLayer,
+            color: "#009E73",
+            detail: "all feed-forward blocks"
+          },
+          {
+            name: "LayerNorm",
+            params: estimates.layerNorm,
+            color: "#56B4E9",
+            detail: "block and final normalization"
+          }
+        ];
+        if (estimates.untiedHead > 0) {
+          groups.push({
+            name: "Output Head",
+            params: estimates.untiedHead,
+            color: "#CC79A7",
+            detail: "untied vocabulary projection"
+          });
+        }
+        return groups;
+      }
+
+      async function parseSafetensorsFile(file, sourceName = null) {
+        const name = sourceName || file.name || "model.safetensors";
+        if (!file || typeof file.size !== "number" || typeof file.slice !== "function") {
+          throw new Error("safetensors 输入不是可读取的本地文件。");
+        }
+        if (file.size < 8) {
+          throw new Error(`${name} 太小，无法包含 safetensors header 长度。`);
+        }
+
+        const lengthBuffer = await file.slice(0, 8).arrayBuffer();
+        if (lengthBuffer.byteLength !== 8) {
+          throw new Error(`${name} 的 header 长度读取不完整。`);
+        }
+        const headerLengthBig = new DataView(lengthBuffer).getBigUint64(0, true);
+        if (headerLengthBig > BigInt(Number.MAX_SAFE_INTEGER)) {
+          throw new Error(`${name} 的 safetensors header 长度超出安全范围。`);
+        }
+        const headerLength = Number(headerLengthBig);
+        const maximumHeaderBytes = 128 * 1024 * 1024;
+        if (headerLength === 0 || headerLength > maximumHeaderBytes) {
+          throw new Error(`${name} 的 safetensors header 长度异常：${headerLength}。`);
+        }
+        if (8 + headerLength > file.size) {
+          throw new Error(`${name} 的 safetensors header 超出文件大小。`);
+        }
+
+        const headerBuffer = await file.slice(8, 8 + headerLength).arrayBuffer();
+        if (headerBuffer.byteLength !== headerLength) {
+          throw new Error(`${name} 的 safetensors header JSON 读取不完整。`);
+        }
+        let header;
+        try {
+          const headerText = new TextDecoder("utf-8", { fatal: true }).decode(headerBuffer);
+          header = JSON.parse(headerText);
+        } catch (error) {
+          throw new Error(`${name} 的 safetensors header 不是有效 JSON：${String(error?.message || error)}`);
+        }
+        if (header === null || typeof header !== "object" || Array.isArray(header)) {
+          throw new Error(`${name} 的 safetensors header 顶层必须是对象。`);
+        }
+
+        const tensors = [];
+        let maximumDataEnd = 0;
+        for (const [tensorName, descriptor] of Object.entries(header)) {
+          if (tensorName === "__metadata__") continue;
+          if (descriptor === null || typeof descriptor !== "object" || Array.isArray(descriptor)) {
+            throw new Error(`${name} 中张量 ${tensorName} 的 descriptor 无效。`);
+          }
+          if (typeof descriptor.dtype !== "string" || !descriptor.dtype) {
+            throw new Error(`${name} 中张量 ${tensorName} 缺少 dtype。`);
+          }
+          if (!Array.isArray(descriptor.shape) ||
+              descriptor.shape.some((dimension) => !Number.isInteger(dimension) || dimension < 0)) {
+            throw new Error(`${name} 中张量 ${tensorName} 的 shape 无效。`);
+          }
+          if (!Array.isArray(descriptor.data_offsets) ||
+              descriptor.data_offsets.length !== 2 ||
+              descriptor.data_offsets.some((offset) => !Number.isInteger(offset) || offset < 0) ||
+              descriptor.data_offsets[0] > descriptor.data_offsets[1]) {
+            throw new Error(`${name} 中张量 ${tensorName} 的 data_offsets 无效。`);
+          }
+          let parameterCount = 1;
+          for (const dimension of descriptor.shape) parameterCount *= dimension;
+          if (!Number.isSafeInteger(parameterCount)) {
+            throw new Error(`${name} 中张量 ${tensorName} 的参数数量超出安全整数范围。`);
+          }
+          maximumDataEnd = Math.max(maximumDataEnd, descriptor.data_offsets[1]);
+          tensors.push({
+            name: tensorName,
+            dtype: descriptor.dtype,
+            shape: [...descriptor.shape],
+            data_offsets: [...descriptor.data_offsets],
+            parameters: parameterCount,
+            source: name
+          });
+        }
+        if (tensors.length === 0) {
+          throw new Error(`${name} 的 safetensors header 中没有张量。`);
+        }
+        if (8 + headerLength + maximumDataEnd > file.size) {
+          throw new Error(`${name} 的 tensor data_offsets 超出文件大小。`);
+        }
+
+        return {
+          name,
+          headerLength,
+          headerBytesRead: 8 + headerLength,
+          metadata: header.__metadata__ && typeof header.__metadata__ === "object"
+            ? header.__metadata__
+            : {},
+          tensors
+        };
+      }
+
+      function inferHeadCount(hiddenSize) {
+        const preferredDivisors = [64, 32, 48, 96, 128, 16, 8, 4, 2, 1];
+        const divisor = preferredDivisors.find((candidate) => hiddenSize % candidate === 0) || 1;
+        return { nHeads: hiddenSize / divisor, assumedHeadDimension: divisor };
+      }
+
+      function inferConfigFromSafetensors(tensors) {
+        const names = new Set(tensors.map((tensor) => tensor.name));
+        const embeddingTensor = tensors.find((tensor) =>
+          /(?:^|\.)(?:wte|embed_tokens|word_embeddings)\.weight$/.test(tensor.name)
+        );
+        const details = [];
+        if (!embeddingTensor || embeddingTensor.shape.length !== 2 ||
+            embeddingTensor.shape.some((dimension) => dimension <= 0)) {
+          details.push("无法从 token embedding 的二维 shape 推断 vocab_size 与 hidden_size。");
+        }
+
+        const layerIndices = [];
+        for (const name of names) {
+          const match = name.match(/(?:^|\.)(?:h|layers|blocks)\.(\d+)\./);
+          if (match) layerIndices.push(Number(match[1]));
+        }
+        const nLayers = layerIndices.length > 0 ? Math.max(...layerIndices) + 1 : 0;
+        if (nLayers <= 0) details.push("无法从张量名推断 Transformer 层数。");
+        if (details.length > 0) {
+          throw new ConfigValidationError("无法仅从 safetensors 推断完整架构。", details);
+        }
+
+        const vocabSize = embeddingTensor.shape[0];
+        const hiddenSize = embeddingTensor.shape[1];
+        const positionsTensor = tensors.find((tensor) =>
+          /(?:^|\.)(?:wpe|position_embeddings)\.weight$/.test(tensor.name)
+        );
+        const positionSize = positionsTensor && positionsTensor.shape.length > 0
+          ? positionsTensor.shape[0]
+          : 0;
+        const intermediateCandidates = tensors
+          .filter((tensor) =>
+            /(?:^|\.)(?:mlp\.)?(?:c_fc|fc1|gate_proj|up_proj)\.weight$/.test(tensor.name)
+          )
+          .flatMap((tensor) => tensor.shape)
+          .filter((dimension) => dimension > hiddenSize);
+        const intermediateSize = intermediateCandidates.length > 0
+          ? Math.max(...intermediateCandidates)
+          : 4 * hiddenSize;
+        const { nHeads, assumedHeadDimension } = inferHeadCount(hiddenSize);
+        const usesTransformerPrefix = [...names].some((name) => name.startsWith("transformer."));
+        const modelType = usesTransformerPrefix ? "gpt2" : "transformer-decoder";
+        const tiedEmbeddings = !names.has("lm_head.weight");
+        const hasAttentionBias = tensors.some((tensor) =>
+          /(?:^|\.)(?:attn|attention|self_attn)\./.test(tensor.name) && tensor.name.endsWith(".bias")
+        );
+        const hasMlpBias = tensors.some((tensor) =>
+          /(?:^|\.)(?:mlp|feed_forward|ffn)\./.test(tensor.name) && tensor.name.endsWith(".bias")
+        );
+
+        return {
+          modelType,
+          nLayers,
+          nHeads,
+          hiddenSize,
+          nEmbd: hiddenSize,
+          vocabSize,
+          intermediateSize,
+          intermediateSource: intermediateCandidates.length > 0
+            ? "从 safetensors 张量 shape 推断"
+            : "按 4 × hidden_size 推导",
+          positionSize,
+          attentionBias: hasAttentionBias,
+          mlpBias: hasMlpBias,
+          tiedEmbeddings,
+          inferred: true,
+          inferredHeadDimension: assumedHeadDimension,
+          sourceAliases: {
+            layers: "safetensors 张量名",
+            heads: `按 head_dim=${assumedHeadDimension} 推断`,
+            hidden: "safetensors embedding shape"
+          }
+        };
+      }
+
+      function measureSafetensors(tensors, config) {
+        const totals = {
+          embedding: 0,
+          attentionTotal: 0,
+          mlpTotal: 0,
+          layerNorm: 0,
+          outputHead: 0,
+          other: 0
+        };
+        for (const tensor of tensors) {
+          const name = tensor.name;
+          const lowerName = name.toLowerCase();
+          if (/(?:^|\.)(?:wte|wpe|embed_tokens|position_embeddings|word_embeddings)\./.test(lowerName)) {
+            totals.embedding += tensor.parameters;
+          } else if (/(?:^|\.)(?:lm_head|output_layer|score)\./.test(lowerName)) {
+            totals.outputHead += tensor.parameters;
+          } else if (/(?:^|\.)(?:attn|attention|self_attn)\./.test(lowerName)) {
+            totals.attentionTotal += tensor.parameters;
+          } else if (/(?:^|\.)(?:mlp|feed_forward|ffn)\./.test(lowerName)) {
+            totals.mlpTotal += tensor.parameters;
+          } else if (/\.(?:ln_\d+|ln_f|layer_norm|norm)(?:\.|$)/.test(lowerName)) {
+            totals.layerNorm += tensor.parameters;
+          } else {
+            totals.other += tensor.parameters;
+          }
+        }
+        const totalParams = tensors.reduce((sum, tensor) => sum + tensor.parameters, 0);
+        return {
+          tensorCount: tensors.length,
+          fileCount: new Set(tensors.map((tensor) => tensor.source)).size,
+          totalParams,
+          embedding: totals.embedding,
+          attentionTotal: totals.attentionTotal,
+          attentionPerLayer: totals.attentionTotal / config.nLayers,
+          mlpTotal: totals.mlpTotal,
+          mlpPerLayer: totals.mlpTotal / config.nLayers,
+          layerNorm: totals.layerNorm,
+          outputHead: totals.outputHead,
+          other: totals.other
+        };
+      }
+
+      function runArchitectureLint(config, rawConfig, tensors) {
+        const raw = rawConfig && typeof rawConfig === "object" ? rawConfig : {};
+        const tensorNames = tensors.map((tensor) => tensor.name);
+        const results = [];
+
+        const positionType = raw.position_embedding_type;
+        const ropeTheta = raw.rope_theta;
+        const ropeScaling = raw.rope_scaling;
+        const hasRopeTheta = ropeTheta !== null && ropeTheta !== undefined;
+        const hasRopeType = typeof positionType === "string" &&
+          positionType.toLowerCase().includes("rope");
+        const ropePass = hasRopeTheta || hasRopeType;
+        results.push({
+          id: "position",
+          name: "位置编码",
+          status: ropePass ? "pass" : "fail",
+          current: [
+            `position_embedding_type=${positionType ?? "未设置"}`,
+            `rope_theta=${ropeTheta ?? "未设置"}`,
+            `rope_scaling=${ropeScaling === null || ropeScaling === undefined ? "未设置" : "已设置"}`
+          ].join("；"),
+          note: ropePass
+            ? "已检测到 RoPE 相关配置。"
+            : "将 learned positional embedding 替换为 RoPE（旋转位置编码），提升长序列外推能力"
+        });
+
+        const queryHeadsRaw = raw.num_attention_heads ?? raw.num_heads ?? raw.n_head ?? config.nHeads;
+        const queryHeads = Number(queryHeadsRaw);
+        const kvHeadsRaw = raw.num_key_value_heads;
+        const kvHeads = typeof kvHeadsRaw === "number" && Number.isInteger(kvHeadsRaw) && kvHeadsRaw > 0
+          ? kvHeadsRaw
+          : null;
+        const usesGqa = kvHeads !== null && queryHeads > 0 && kvHeads < queryHeads;
+        results.push({
+          id: "attention",
+          name: "注意力机制（GQA / MQA）",
+          status: usesGqa ? "pass" : "fail",
+          current: kvHeads === null
+            ? `num_key_value_heads 缺失；query heads=${queryHeads || "未知"}，按 MHA 处理`
+            : `num_key_value_heads=${kvHeads}；query heads=${queryHeads || "未知"}`,
+          note: usesGqa
+            ? "KV heads 少于 query heads，已采用 GQA 或 MQA。"
+            : "使用 GQA（例如 num_key_value_heads = num_heads / 4），KV cache 显存可降低约 75%"
+        });
+
+        const activationRaw = raw.hidden_act ?? raw.activation_function;
+        const activation = typeof activationRaw === "string" ? activationRaw.trim() : "";
+        const acceptedActivations = new Set(["silu", "swish", "gelu_pytorch_tanh"]);
+        const activationPass = acceptedActivations.has(activation.toLowerCase());
+        results.push({
+          id: "activation",
+          name: "MLP 激活函数",
+          status: activationPass ? "pass" : "fail",
+          current: activation ? `activation=${activation}` : "hidden_act / activation_function 未设置",
+          note: activationPass
+            ? "当前激活函数属于现代化 gated/平滑激活候选。"
+            : "将 GELU 换为 SwiGLU（需配合 gated MLP 结构），在相同参数量下通常提升 1-2 个点"
+        });
+
+        const rmsTensors = tensorNames.filter((name) => {
+          const lower = name.toLowerCase();
+          return lower.includes("rmsnorm") || lower.includes("rms_norm");
+        });
+        const layerNormTensors = tensorNames.filter((name) => {
+          const lower = name.toLowerCase();
+          return lower.includes("ln_") || lower.includes("ln_f") ||
+            lower.includes("layernorm") || lower.includes("layer_norm");
+        });
+        const hasRmsConfig = hasOwn(raw, "rms_norm_eps") &&
+          raw.rms_norm_eps !== null && raw.rms_norm_eps !== undefined;
+        const normPass = rmsTensors.length > 0 || hasRmsConfig;
+        let normCurrent;
+        if (rmsTensors.length > 0) {
+          normCurrent = `safetensors 实测发现 ${rmsTensors.length} 个 RMSNorm 张量，例如 ${rmsTensors[0]}`;
+        } else if (tensorNames.length > 0 && layerNormTensors.length > 0) {
+          normCurrent = `safetensors 实测确认 ${layerNormTensors.length} 个 LayerNorm 张量，未发现 RMSNorm`;
+        } else if (tensorNames.length > 0) {
+          normCurrent = "safetensors 中未发现 RMSNorm 或标准 LayerNorm 张量名";
+        } else if (hasRmsConfig) {
+          normCurrent = `config 包含 rms_norm_eps=${raw.rms_norm_eps}`;
+        } else {
+          normCurrent = "config 未提供 rms_norm_eps，且当前没有 safetensors 张量可实测确认";
+        }
+        results.push({
+          id: "normalization",
+          name: "归一化层",
+          status: normPass ? "pass" : "fail",
+          current: normCurrent,
+          note: normPass
+            ? "已通过 config 字段或 safetensors 张量名确认 RMSNorm。"
+            : "将 LayerNorm 替换为 RMSNorm，去掉均值中心化，可减少 ~10% 归一化计算"
+        });
+
+        const embeddingTensors = tensors.filter((tensor) =>
+          /(?:^|\.)(?:wte|embed_tokens|word_embeddings)\.weight$/.test(tensor.name.toLowerCase())
+        );
+        const headTensors = tensors.filter((tensor) =>
+          /(?:^|\.)(?:lm_head|output_layer)\.weight$/.test(tensor.name.toLowerCase())
+        );
+        const explicitTie = hasOwn(raw, "tie_word_embeddings")
+          ? raw.tie_word_embeddings
+          : undefined;
+        let tiedPass;
+        let tiedCurrent;
+        if (explicitTie === true) {
+          tiedPass = true;
+          tiedCurrent = "config tie_word_embeddings=true";
+        } else if (embeddingTensors.length > 0 && headTensors.length === 0) {
+          tiedPass = true;
+          tiedCurrent = "safetensors 仅包含输入 embedding 权重，未列出独立 lm_head，按共享权重处理";
+        } else if (embeddingTensors.length > 0 && headTensors.length > 0) {
+          const embedding = embeddingTensors[0];
+          const head = headTensors[0];
+          const sameShape = embedding.shape.length === head.shape.length &&
+            embedding.shape.every((dimension, index) => dimension === head.shape[index]);
+          const sameStorage = embedding.source === head.source &&
+            embedding.data_offsets[0] === head.data_offsets[0] &&
+            embedding.data_offsets[1] === head.data_offsets[1];
+          tiedPass = sameShape && sameStorage;
+          tiedCurrent = sameShape
+            ? (sameStorage
+              ? "safetensors 中 embedding 与 lm_head 同 shape 且指向同一数据区"
+              : "safetensors 中 embedding 与 lm_head 同 shape，但存储区独立")
+            : "safetensors 中 embedding 与 lm_head 的 shape 不同";
+        } else if (embeddingTensors.length === 0 && headTensors.length > 0) {
+          tiedPass = false;
+          tiedCurrent = "safetensors 仅发现 lm_head，未发现匹配的输入 embedding 权重";
+        } else {
+          tiedPass = config.tiedEmbeddings;
+          tiedCurrent = tiedPass
+            ? "config 未显式提供 tie_word_embeddings，按模型默认值视为 tied"
+            : "config 明确设置 tie_word_embeddings=false";
+        }
+        results.push({
+          id: "tied",
+          name: "输入 / 输出 embedding 权重共享",
+          status: tiedPass ? "pass" : "fail",
+          current: tiedCurrent,
+          note: tiedPass
+            ? "当前采用权重共享；tie 或 untie 取决于任务与容量权衡，不标记为绝对优劣。"
+            : "当前未采用权重共享；tie 或 untie 取决于任务与容量权衡，不标记为绝对优劣。"
+        });
+
+        const contextPick = pick(raw, [
+          "max_position_embeddings", "n_positions", "max_sequence_length"
+        ]);
+        const contextLength = positiveInteger(contextPick) ?? (config.positionSize > 0 ? config.positionSize : null);
+        let contextStatus;
+        let contextNote;
+        if (contextLength === null) {
+          contextStatus = "neutral";
+          contextNote = "未提供上下文长度字段，无法判断长上下文支持情况。";
+        } else if (contextLength >= 8192) {
+          contextStatus = "pass";
+          contextNote = "配置声明的最大上下文长度达到长上下文阈值。";
+        } else if (contextLength >= 1024) {
+          contextStatus = "neutral";
+          contextNote = `上下文长度 ${contextLength}，较短；如需长上下文可考虑 RoPE + 扩展`;
+        } else {
+          contextStatus = "fail";
+          contextNote = `上下文长度 ${contextLength} 小于 1024；建议扩展位置编码并重新验证训练上下文。`;
+        }
+        results.push({
+          id: "context",
+          name: "上下文长度",
+          status: contextStatus,
+          current: contextLength === null ? "未设置" : String(contextLength),
+          note: contextNote
+        });
+        return results;
+      }
+
+      function renderArchitectureLint(results) {
+        lintRows.replaceChildren();
+        const counts = { pass: 0, fail: 0, neutral: 0 };
+        for (const result of results) counts[result.status] += 1;
+        lintSummary.textContent = `通过 ${counts.pass}/6，未通过 ${counts.fail}/6，提示 ${counts.neutral}/6`;
+        const statusDisplay = {
+          pass: ["✅", "通过"],
+          fail: ["❌", "未通过"],
+          neutral: ["⚠️", "提示"]
+        };
+        for (const result of results) {
+          const row = document.createElement("tr");
+          row.className = `lint-${result.status}`;
+          row.dataset.rule = result.id;
+          row.dataset.status = result.status;
+          const nameCell = document.createElement("td");
+          nameCell.textContent = result.name;
+          const statusCell = document.createElement("td");
+          const status = document.createElement("span");
+          status.className = "lint-status";
+          status.textContent = `${statusDisplay[result.status][0]} ${statusDisplay[result.status][1]}`;
+          statusCell.appendChild(status);
+          const currentCell = document.createElement("td");
+          currentCell.textContent = result.current;
+          const noteCell = document.createElement("td");
+          noteCell.className = "lint-note";
+          noteCell.textContent = result.note;
+          row.append(nameCell, statusCell, currentCell, noteCell);
+          lintRows.appendChild(row);
+        }
+      }
+
+      const AI_RULE_NAMES = Object.freeze({
+        position: "RoPE",
+        attention: "GQA",
+        activation: "Activation",
+        normalization: "RMSNorm",
+        tied: "Tied Weights",
+        context: "Context Length"
+      });
+
+      const AI_SYSTEM_PROMPT = [
+        "你是一名 Transformer 架构审查助手。只能使用用户提供的结构化证据，不得编造未提供的模型字段、基准分数或加速数字。",
+        "请用中文输出严格 JSON，不要 markdown 代码块，不要额外解释。",
+        "JSON schema:",
+        "{\"summary\":\"3-5 句中文总结\",\"strengths\":[\"优势 1\",\"优势 2\",\"优势 3\"],\"improvements\":[{\"area\":\"位置编码\",\"current\":\"当前状态\",\"suggestion\":\"具体改进\",\"reasoning\":\"1-2 句理由\",\"lint_ref\":\"RoPE\"}],\"verdict\":\"一句话总体判断\"}",
+        "strengths 必须给出 3 条；improvements 必须给出 2-3 条。若 lint 中有三条以上 status=fail，至少三条 improvements 必须分别指向不同的 fail 规则。",
+        `每条 improvement 的 lint_ref 必须严格等于输入 lint 中某一项的 rule，可选值为：${Object.values(AI_RULE_NAMES).join("、")}。`,
+        "improvement.current 必须忠实转述对应 lint 项的 current；建议应集中在未通过项，不要建议不存在的结构。",
+        "只做架构建议，不生成代码、不自动修改配置、不进行多轮对话。"
+      ].join("\n");
+
+      function buildAIEvidence(config, estimates, measurement, lintResults) {
+        return {
+          model_type: config.modelType,
+          n_layers: config.nLayers,
+          n_heads: config.nHeads,
+          hidden_size: config.hiddenSize,
+          vocab_size: config.vocabSize,
+          intermediate_size: config.intermediateSize,
+          total_params: measurement ? measurement.totalParams : estimates.total,
+          data_source: measurement ? "measured" : "estimated",
+          lint: lintResults.map((result) => ({
+            rule: AI_RULE_NAMES[result.id],
+            status: result.status === "neutral" ? "warn" : result.status,
+            current: result.current
+          }))
+        };
+      }
+
+      function setAIStatus(text, isError = false) {
+        aiStatusText.textContent = text;
+        aiStatusText.classList.toggle("error", isError);
+      }
+
+      function resetAIForEvidence(evidence, lintResults) {
+        currentAIEvidence = evidence;
+        currentLintResults = lintResults;
+        lastAIAnalysis = null;
+        lastAIAnalysisSource = "";
+        aiResult.hidden = true;
+        aiResult.replaceChildren();
+        aiWarnings.hidden = true;
+        aiWarnings.replaceChildren();
+        aiExportActions.hidden = true;
+        aiLoading.hidden = true;
+        aiProgress.value = 0;
+        aiProgressDetail.textContent = "";
+        if (aiEngineSelect.value === "api") {
+          setAIStatus("使用自己的 API key；key 仅保存在当前浏览器 localStorage");
+        } else {
+          setAIStatus(
+            activeAIEngine && activeAIEngineModel === AI_MODEL_ID
+              ? "WebLLM 模型已在同会话中加载，点击后可立即分析当前配置"
+              : "点击按钮后首次会下载并缓存模型"
+          );
+        }
+      }
+
+      function parseAIModelJson(content) {
+        if (typeof content !== "string" || !content.trim()) {
+          throw new Error("模型没有返回 JSON 内容");
+        }
+        let text = content.trim();
+        if (text.startsWith("```")) {
+          text = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+        }
+        const start = text.indexOf("{");
+        const end = text.lastIndexOf("}");
+        if (start < 0 || end <= start) {
+          throw new Error("模型输出不是 JSON 对象");
+        }
+        return JSON.parse(text.slice(start, end + 1));
+      }
+
+      function validateAIAnalysis(payload, evidence) {
+        if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+          throw new Error("AI 结果顶层必须是 JSON 对象");
+        }
+        const summary = typeof payload.summary === "string" ? payload.summary.trim() : "";
+        const verdict = typeof payload.verdict === "string" ? payload.verdict.trim() : "";
+        if (!summary || !verdict) {
+          throw new Error("AI 结果缺少 summary 或 verdict");
+        }
+        if (!Array.isArray(payload.strengths)) {
+          throw new Error("AI 结果的 strengths 必须是数组");
+        }
+        const strengths = payload.strengths
+          .filter((item) => typeof item === "string" && item.trim())
+          .map((item) => item.trim());
+        if (strengths.length === 0) {
+          throw new Error("AI 结果没有有效 strengths");
+        }
+        if (!Array.isArray(payload.improvements)) {
+          throw new Error("AI 结果的 improvements 必须是数组");
+        }
+
+        const allowedRules = new Set(evidence.lint.map((item) => item.rule));
+        const warnings = [];
+        const improvements = [];
+        payload.improvements.forEach((item, index) => {
+          if (item === null || typeof item !== "object" || Array.isArray(item)) {
+            warnings.push(`improvement[${index}] 不是对象，已丢弃`);
+            return;
+          }
+          const fields = ["area", "current", "suggestion", "reasoning", "lint_ref"];
+          const cleaned = {};
+          for (const field of fields) {
+            const value = typeof item[field] === "string" ? item[field].trim() : "";
+            if (!value) {
+              warnings.push(`improvement[${index}] 缺少 ${field}，已丢弃`);
+              return;
+            }
+            cleaned[field] = value;
+          }
+          if (!allowedRules.has(cleaned.lint_ref)) {
+            warnings.push(`improvement[${index}] 的 lint_ref "${cleaned.lint_ref}" 不在输入 lint 中，已丢弃`);
+            return;
+          }
+          improvements.push(cleaned);
+        });
+        if (improvements.length === 0) {
+          throw new Error("AI 结果没有通过 lint_ref 校验的 improvements");
+        }
+        return { summary, strengths, improvements, verdict, warnings };
+      }
+
+      function appendTextElement(parent, tagName, className, text) {
+        const node = document.createElement(tagName);
+        if (className) node.className = className;
+        node.textContent = text;
+        parent.appendChild(node);
+        return node;
+      }
+
+      function renderAIAnalysis(analysis, sourceLabel) {
+        lastAIAnalysis = analysis;
+        lastAIAnalysisSource = sourceLabel;
+        aiResult.replaceChildren();
+
+        const summaryCard = document.createElement("section");
+        summaryCard.className = "ai-summary-card";
+        appendTextElement(summaryCard, "h3", "", "总结");
+        appendTextElement(summaryCard, "p", "", analysis.summary);
+        aiResult.appendChild(summaryCard);
+
+        const strengthsCard = document.createElement("section");
+        strengthsCard.className = "ai-list-card";
+        appendTextElement(strengthsCard, "h3", "", "优势");
+        const strengthsList = document.createElement("ul");
+        strengthsList.className = "ai-strengths";
+        for (const strength of analysis.strengths) {
+          appendTextElement(strengthsList, "li", "", strength);
+        }
+        strengthsCard.appendChild(strengthsList);
+        aiResult.appendChild(strengthsCard);
+
+        const improvementsCard = document.createElement("section");
+        improvementsCard.className = "ai-list-card";
+        appendTextElement(improvementsCard, "h3", "", "改进建议");
+        const improvementsGrid = document.createElement("div");
+        improvementsGrid.className = "ai-improvements";
+        for (const improvement of analysis.improvements) {
+          const card = document.createElement("article");
+          card.className = "ai-improvement";
+          appendTextElement(card, "h4", "", improvement.area);
+          const currentLine = document.createElement("p");
+          const currentLabel = document.createElement("strong");
+          currentLabel.textContent = "当前：";
+          currentLine.append(currentLabel, document.createTextNode(improvement.current));
+          const suggestionLine = document.createElement("p");
+          const suggestionLabel = document.createElement("strong");
+          suggestionLabel.textContent = "建议：";
+          suggestionLine.append(suggestionLabel, document.createTextNode(improvement.suggestion));
+          const reasoningLine = document.createElement("p");
+          const reasoningLabel = document.createElement("strong");
+          reasoningLabel.textContent = "理由：";
+          reasoningLine.append(reasoningLabel, document.createTextNode(improvement.reasoning));
+          const lintRef = appendTextElement(card, "code", "ai-lint-ref", `lint_ref: ${improvement.lint_ref}`);
+          lintRef.title = "该建议引用的 Architecture Lint 规则";
+          card.append(currentLine, suggestionLine, reasoningLine, lintRef);
+          improvementsGrid.appendChild(card);
+        }
+        improvementsCard.appendChild(improvementsGrid);
+        aiResult.appendChild(improvementsCard);
+
+        const verdict = document.createElement("section");
+        verdict.className = "ai-verdict";
+        appendTextElement(verdict, "h3", "", "总体判断");
+        appendTextElement(verdict, "p", "", analysis.verdict);
+        aiResult.appendChild(verdict);
+
+        if (analysis.warnings.length > 0) {
+          aiWarnings.replaceChildren();
+          appendTextElement(aiWarnings, "strong", "", "结果校验 warnings");
+          const warningList = document.createElement("ul");
+          for (const warning of analysis.warnings) {
+            appendTextElement(warningList, "li", "", warning);
+          }
+          aiWarnings.appendChild(warningList);
+          aiWarnings.hidden = false;
+        } else {
+          aiWarnings.hidden = true;
+          aiWarnings.replaceChildren();
+        }
+        aiResult.hidden = false;
+        aiExportActions.hidden = false;
+      }
+
+      function prepareWebLLMAppConfig(module) {
+        const prebuilt = module.prebuiltAppConfig;
+        if (!prebuilt || !Array.isArray(prebuilt.model_list)) {
+          throw new Error("WebLLM prebuiltAppConfig 不可用");
+        }
+        const selected = prebuilt.model_list.find((model) => model.model_id === AI_MODEL_ID);
+        if (!selected) {
+          throw new Error(`WebLLM 预置模型不可用：${AI_MODEL_ID}`);
+        }
+        const rawPrefix = "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/";
+        const jsdelivrPrefix = "https://cdn.jsdelivr.net/gh/mlc-ai/binary-mlc-llm-libs@main/";
+        const rewrittenLibrary = selected.model_lib.startsWith(rawPrefix)
+          ? selected.model_lib.replace(rawPrefix, jsdelivrPrefix)
+          : selected.model_lib;
+        if (!rewrittenLibrary.startsWith("https://cdn.jsdelivr.net/")) {
+          throw new Error("WebLLM wasm 库不在允许的 CDN 域内");
+        }
+        return {
+          ...prebuilt,
+          model_list: [{ ...selected, model_lib: rewrittenLibrary }]
+        };
+      }
+
+      async function getWebLLMModule() {
+        if (window.__NNVIZ_WEBLLM_TEST_MODULE__) {
+          return window.__NNVIZ_WEBLLM_TEST_MODULE__;
+        }
+        if (!webLLMModulePromise) {
+          webLLMModulePromise = import(WEBLLM_CDN_URL);
+        }
+        return webLLMModulePromise;
+      }
+
+      async function runWebLLMAnalysis() {
+        if (aiBusy || !currentAIEvidence) return null;
+        aiBusy = true;
+        aiAnalyzeButton.disabled = true;
+        aiResult.hidden = true;
+        aiWarnings.hidden = true;
+
+        if (!navigator.gpu) {
+          aiLoading.hidden = true;
+          setAIStatus("当前浏览器不支持 WebGPU，请使用最新版 Chrome/Edge", true);
+          aiBusy = false;
+          aiAnalyzeButton.disabled = false;
+          return null;
+        }
+
+        aiLoading.hidden = false;
+        aiProgress.value = 0;
+        aiProgressDetail.textContent = "";
+        const engineAlreadyLoaded = activeAIEngine && activeAIEngineModel === AI_MODEL_ID;
+
+        try {
+          let engine = activeAIEngine;
+          if (!engineAlreadyLoaded) {
+            aiProgress.hidden = false;
+            aiLoadingTitle.textContent = "正在下载模型 ~1GB，首次使用需几分钟";
+            setAIStatus("正在初始化 WebLLM 与 WebGPU…");
+            const module = await getWebLLMModule();
+            const appConfig = prepareWebLLMAppConfig(module);
+            engine = await module.CreateMLCEngine(AI_MODEL_ID, {
+              appConfig,
+              initProgressCallback: (report) => {
+                const progress = Number(report?.progress);
+                if (Number.isFinite(progress)) {
+                  aiProgress.value = Math.max(0, Math.min(100, Math.round(progress * 100)));
+                }
+                aiProgressDetail.textContent = typeof report?.text === "string"
+                  ? report.text
+                  : "正在加载模型文件…";
+                aiLoadingTitle.textContent = "正在下载模型 ~1GB，首次使用需几分钟";
+              }
+            });
+            activeAIEngine = engine;
+            activeAIEngineModel = AI_MODEL_ID;
+          } else {
+            aiProgress.hidden = true;
+            aiLoadingTitle.textContent = "使用同会话缓存，正在生成 AI 分析…";
+            aiProgressDetail.textContent = `${AI_MODEL_ID} 已加载，无需再次下载`;
+            setAIStatus("模型已缓存，跳过下载，正在生成分析…");
+          }
+
+          if (engineAlreadyLoaded) {
+            aiProgress.hidden = true;
+            aiLoadingTitle.textContent = "模型已缓存，正在生成 AI 分析…";
+            aiProgressDetail.textContent = `${AI_MODEL_ID} 已加载，无需再次下载`;
+          } else {
+            aiProgress.hidden = false;
+            aiProgress.value = 100;
+            aiLoadingTitle.textContent = "模型已就绪，正在生成 AI 分析…";
+            aiProgressDetail.textContent = `${AI_MODEL_ID} · WebGPU · JSON schema`;
+          }
+          setAIStatus("正在生成证据约束分析…");
+          const completion = await engine.chat.completions.create({
+            messages: [
+              { role: "system", content: AI_SYSTEM_PROMPT },
+              { role: "user", content: JSON.stringify(currentAIEvidence, null, 2) }
+            ],
+            temperature: 0.15,
+            max_tokens: 1000
+          });
+          const content = completion?.choices?.[0]?.message?.content;
+          const payload = parseAIModelJson(content);
+          const analysis = validateAIAnalysis(payload, currentAIEvidence);
+          renderAIAnalysis(analysis, `WebLLM · ${AI_MODEL_ID}`);
+          setAIStatus(`AI 分析完成 · ${AI_MODEL_ID}`);
+          return analysis;
+        } catch (error) {
+          aiResult.hidden = true;
+          setAIStatus(`AI 分析失败：${String(error?.message || error)}`, true);
+          return null;
+        } finally {
+          aiLoading.hidden = true;
+          aiProgress.hidden = true;
+          aiBusy = false;
+          aiAnalyzeButton.disabled = false;
+        }
+      }
+
+      function resolveAPIRequestConfig() {
+        const provider = aiAPIProvider.value;
+        const model = aiAPIModel.value.trim();
+        const apiKey = aiAPIKey.value.trim();
+        if (!model) throw new Error("请输入模型 ID");
+        if (!apiKey) throw new Error("请输入 API key");
+
+        let endpoint;
+        if (provider === "openai") {
+          endpoint = "https://api.openai.com/v1/chat/completions";
+        } else if (provider === "anthropic") {
+          endpoint = "https://api.anthropic.com/v1/messages";
+        } else if (provider === "openai-compatible") {
+          const entered = aiAPIEndpoint.value.trim();
+          if (!entered) throw new Error("请输入 openai-compatible endpoint");
+          let parsed;
+          try {
+            parsed = new URL(entered);
+          } catch {
+            throw new Error("自定义 endpoint 不是有效 URL");
+          }
+          if (parsed.protocol !== "https:") {
+            throw new Error("自定义 endpoint 必须使用 HTTPS");
+          }
+          endpoint = parsed.href;
+          if (parsed.pathname.endsWith("/v1") || parsed.pathname.endsWith("/v1/")) {
+            endpoint = `${parsed.href.replace(/\/$/, "")}/chat/completions`;
+          }
+        } else {
+          throw new Error(`不支持的 provider：${provider}`);
+        }
+        return { provider, model, apiKey, endpoint };
+      }
+
+      async function callAPIForAnalysis(requestConfig, evidence) {
+        const { provider, model, apiKey, endpoint } = requestConfig;
+        let headers;
+        let body;
+        if (provider === "anthropic") {
+          headers = {
+            "content-type": "application/json",
+            "x-api-key": apiKey,
+            "anthropic-version": "2023-06-01",
+            "anthropic-dangerous-direct-browser-access": "true"
+          };
+          body = {
+            model,
+            max_tokens: 1000,
+            temperature: 0.15,
+            system: AI_SYSTEM_PROMPT,
+            messages: [{
+              role: "user",
+              content: JSON.stringify(evidence, null, 2)
+            }]
+          };
+        } else {
+          headers = {
+            "content-type": "application/json",
+            "Authorization": `Bearer ${apiKey}`
+          };
+          body = {
+            model,
+            temperature: 0.15,
+            max_tokens: 1000,
+            messages: [
+              { role: "system", content: AI_SYSTEM_PROMPT },
+              { role: "user", content: JSON.stringify(evidence, null, 2) }
+            ]
+          };
+          if (provider === "openai") {
+            body.response_format = { type: "json_object" };
+          }
+        }
+
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body)
+        });
+        const responseText = await response.text();
+        let responseJson;
+        try {
+          responseJson = JSON.parse(responseText);
+        } catch {
+          responseJson = null;
+        }
+        if (!response.ok) {
+          const detail = responseJson?.error?.message ||
+            responseJson?.message ||
+            responseText.slice(0, 240) ||
+            response.statusText;
+          throw new Error(`HTTP ${response.status}：${detail}`);
+        }
+        if (!responseJson) {
+          throw new Error("API 响应不是有效 JSON");
+        }
+        if (provider === "anthropic") {
+          if (!Array.isArray(responseJson.content)) {
+            throw new Error("Anthropic 响应缺少 content");
+          }
+          return responseJson.content
+            .filter((block) => block?.type === "text" && typeof block.text === "string")
+            .map((block) => block.text)
+            .join("");
+        }
+        const content = responseJson?.choices?.[0]?.message?.content;
+        if (typeof content === "string") return content;
+        if (Array.isArray(content)) {
+          return content
+            .filter((block) => typeof block?.text === "string")
+            .map((block) => block.text)
+            .join("");
+        }
+        throw new Error("OpenAI-compatible 响应缺少 message.content");
+      }
+
+      async function runAPIAnalysis() {
+        if (aiBusy || !currentAIEvidence) return null;
+        aiBusy = true;
+        aiAnalyzeButton.disabled = true;
+        aiResult.hidden = true;
+        aiWarnings.hidden = true;
+        aiExportActions.hidden = true;
+        aiLoading.hidden = false;
+        aiProgress.hidden = true;
+        aiLoadingTitle.textContent = "正在调用 API 生成 AI 分析…";
+        aiProgressDetail.textContent = "";
+
+        let analysis = null;
+        let failure = null;
+        let requestConfig = null;
+        try {
+          requestConfig = resolveAPIRequestConfig();
+          aiLoadingTitle.textContent = `正在请求 ${requestConfig.provider} · ${requestConfig.model}`;
+          aiProgressDetail.textContent = requestConfig.endpoint;
+          setAIStatus(`正在调用 ${requestConfig.provider} API…`);
+          const content = await callAPIForAnalysis(requestConfig, currentAIEvidence);
+          const payload = parseAIModelJson(content);
+          analysis = validateAIAnalysis(payload, currentAIEvidence);
+          renderAIAnalysis(
+            analysis,
+            `API · ${requestConfig.provider} · ${requestConfig.model}`
+          );
+          setAIStatus(`AI 分析完成 · ${requestConfig.provider} · ${requestConfig.model}`);
+        } catch (error) {
+          failure = error;
+        } finally {
+          aiLoading.hidden = true;
+          aiProgress.hidden = true;
+          aiBusy = false;
+          aiAnalyzeButton.disabled = false;
+        }
+
+        if (failure) {
+          const message = String(failure?.message || failure);
+          if (navigator.gpu) {
+            setAIStatus(`API 调用失败，自动降级到 WebLLM：${message}`);
+            return runWebLLMAnalysis();
+          }
+          aiResult.hidden = true;
+          aiExportActions.hidden = true;
+          setAIStatus(`API 调用失败：${message}`, true);
+          return null;
+        }
+        return analysis;
+      }
+
+      async function runAIAnalysis() {
+        if (aiEngineSelect.value === "api") return runAPIAnalysis();
+        return runWebLLMAnalysis();
+      }
+
+      function syncAIEngineUI() {
+        const apiMode = aiEngineSelect.value === "api";
+        aiAPISettings.hidden = !apiMode;
+        if (!aiBusy) {
+          if (apiMode) {
+            setAIStatus("使用自己的 API key；key 仅保存在当前浏览器 localStorage");
+          } else {
+            setAIStatus(
+              activeAIEngine && activeAIEngineModel === AI_MODEL_ID
+                ? "WebLLM 模型已在同会话中加载，点击后可立即分析当前配置"
+                : "点击按钮后首次会下载并缓存模型"
+            );
+          }
+        }
+      }
+
+      function syncAPIProviderUI() {
+        const compatible = aiAPIProvider.value === "openai-compatible";
+        aiAPIEndpointField.hidden = !compatible;
+        if (aiAPIProvider.value === "openai") {
+          aiAPIModel.value = "gpt-4o-mini";
+        } else if (aiAPIProvider.value === "anthropic") {
+          aiAPIModel.value = "claude-3-5-haiku-latest";
+        } else if (!aiAPIModel.value.trim() || aiAPIModel.value === "claude-3-5-haiku-latest") {
+          aiAPIModel.value = "gpt-4o-mini";
+        }
+      }
+
+      function escapeHTML(value) {
+        return String(value)
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;")
+          .replaceAll("'", "&#39;");
+      }
+
+      function buildAnalysisMarkdown() {
+        if (!lastAIAnalysis || !currentExportSnapshot) {
+          throw new Error("请先完成 AI 分析");
+        }
+        const snapshot = currentExportSnapshot;
+        const analysis = lastAIAnalysis;
+        const lines = [
+          `# Architecture Analysis: ${snapshot.modelType}`,
+          "",
+          `- 分析来源：${lastAIAnalysisSource}`,
+          `- 配置值：estimated ${formatNumber(snapshot.totalEstimated)}`,
+          `- 数据来源：${snapshot.dataSource}`,
+          `- 分析总参数：${formatNumber(snapshot.analysisTotalParams)}`,
+          "",
+          "## Summary",
+          "",
+          analysis.summary,
+          "",
+          "## Strengths",
+          "",
+          ...analysis.strengths.map((item) => `- ${item}`),
+          "",
+          "## Improvements",
+          ""
+        ];
+        for (const improvement of analysis.improvements) {
+          lines.push(
+            `### ${improvement.area}`,
+            "",
+            `- Current: ${improvement.current}`,
+            `- Suggestion: ${improvement.suggestion}`,
+            `- Reasoning: ${improvement.reasoning}`,
+            `- lint_ref: \`${improvement.lint_ref}\``,
+            ""
+          );
+        }
+        lines.push("## Verdict", "", analysis.verdict, "");
+        return lines.join("\n");
+      }
+
+      async function buildFullHTMLExport() {
+        if (!lastAIAnalysis || !currentExportSnapshot) {
+          throw new Error("请先完成 AI 分析");
+        }
+        if (!window.Plotly || typeof window.Plotly.toImage !== "function") {
+          throw new Error("Plotly 不可用，无法内嵌参数预算图");
+        }
+        const snapshot = currentExportSnapshot;
+        const analysis = lastAIAnalysis;
+        let imageTimeout;
+        const chartDataUrl = await Promise.race([
+          window.Plotly.toImage(budgetChart, {
+            format: "png",
+            width: 1100,
+            height: 470,
+            scale: 1
+          }),
+          new Promise((_, reject) => {
+            imageTimeout = setTimeout(
+              () => reject(new Error("Plotly.toImage 导出超时（15 秒）")),
+              15000
+            );
+          })
+        ]).finally(() => clearTimeout(imageTimeout));
+        if (typeof chartDataUrl !== "string" || !chartDataUrl.startsWith("data:image/png")) {
+          throw new Error("Plotly.toImage 没有返回 PNG data URL");
+        }
+        const topologySvg = topology.querySelector("svg")?.outerHTML || "";
+        const fieldsHTML = snapshot.fields.map((field) =>
+          `<div class="field"><span>${escapeHTML(field.label)}</span><strong>${escapeHTML(field.value)}</strong>${field.note ? `<small>${escapeHTML(field.note)}</small>` : ""}</div>`
+        ).join("");
+        const lintHTML = snapshot.lint.map((item) => {
+          const icon = item.status === "pass" ? "✅" : item.status === "fail" ? "❌" : "⚠️";
+          const label = item.status === "pass" ? "通过" : item.status === "fail" ? "未通过" : "提示";
+          return `<tr class="lint-${item.status}"><td>${escapeHTML(item.name)}</td><td>${icon} ${label}</td><td>${escapeHTML(item.current)}</td><td>${escapeHTML(item.note)}</td></tr>`;
+        }).join("");
+        const strengthsHTML = analysis.strengths.map((item) => `<li>${escapeHTML(item)}</li>`).join("");
+        const improvementsHTML = analysis.improvements.map((item) => `
+          <article class="improvement">
+            <h3>${escapeHTML(item.area)}</h3>
+            <p><b>当前：</b>${escapeHTML(item.current)}</p>
+            <p><b>建议：</b>${escapeHTML(item.suggestion)}</p>
+            <p><b>理由：</b>${escapeHTML(item.reasoning)}</p>
+            <code>lint_ref: ${escapeHTML(item.lint_ref)}</code>
+          </article>`).join("");
+        const warningHTML = analysis.warnings.length > 0
+          ? `<div class="warning"><b>Result validation warnings</b><ul>${analysis.warnings.map((item) => `<li>${escapeHTML(item)}</li>`).join("")}</ul></div>`
+          : "";
+        const title = `Architecture Report · ${snapshot.modelType}`;
+        return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHTML(title)}</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#20252b;font-family:Arial,"Microsoft YaHei",sans-serif;font-size:14px;line-height:1.5}main{width:min(1120px,100%);margin:auto;padding:28px 20px 40px}h1{margin:0 0 4px;font-size:32px}h2{margin:0 0 10px;font-size:19px}.meta{color:#5d6670;margin-bottom:18px}.card{background:white;border:1px solid #d9e0e6;border-radius:9px;padding:16px;margin:14px 0;break-inside:avoid}.fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.field{padding:9px;background:#f7f9fa;border:1px solid #e2e7eb;border-radius:6px}.field span,.field small{display:block;color:#5d6670;font-size:10px}.field strong{display:block;font-size:15px}.chart{display:block;width:100%;height:auto}.topology-frame{overflow-x:auto}.topology-svg{display:block;min-width:900px;width:100%;height:auto}.topology-svg .topology-arrow{stroke:#7b8a96;stroke-width:1.35;fill:none;marker-end:url(#topology-arrowhead)}table{width:100%;border-collapse:collapse}th,td{padding:8px 9px;border-bottom:1px solid #e2e7eb;text-align:left;vertical-align:top}th{color:#5d6670;background:#f6f8f9;font-size:10px;text-transform:uppercase}.lint-pass td:first-child{box-shadow:inset 3px 0 #009e73}.lint-fail td:first-child{box-shadow:inset 3px 0 #d55e00}.lint-neutral td:first-child{box-shadow:inset 3px 0 #e69f00}.summary{background:#fafcfd;border:1px solid #dfe7ec;border-radius:7px;padding:12px}.improvements{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.improvement{padding:11px;border:1px solid #dce5ea;border-left:3px solid #e69f00;border-radius:6px}.improvement h3{margin:0 0 6px;font-size:14px}.improvement p{margin:3px 0;font-size:11px}.improvement code,.ref{font-size:9px;color:#29475b}.verdict{margin-top:10px;padding:12px;background:#eef7fb;border-left:4px solid #0072b2;border-radius:6px;font-weight:700}.warning{padding:9px;background:#fff5e4;border:1px solid #efd3a5;border-radius:6px;font-size:11px}@media(max-width:760px){.fields,.improvements{grid-template-columns:1fr}}@media print{body{background:white}main{padding:0}}
+</style>
+</head>
+<body>
+<main>
+  <h1>${escapeHTML(snapshot.modelType)} · Architecture Report</h1>
+  <p class="meta">分析来源：${escapeHTML(lastAIAnalysisSource)} · 数据来源：${escapeHTML(snapshot.dataSource)}</p>
+
+  <section class="card">
+    <h2>模型概览</h2>
+    <div class="fields">${fieldsHTML}</div>
+  </section>
+
+  <section class="card">
+    <h2>参数预算（estimated）</h2>
+    <img class="chart" alt="参数预算图" src="${chartDataUrl}">
+  </section>
+
+  <section class="card">
+    <h2>结构拓扑</h2>
+    <div class="topology-frame">${topologySvg}</div>
+  </section>
+
+  <section class="card">
+    <h2>Architecture Lint</h2>
+    <table>
+      <thead><tr><th>规则</th><th>状态</th><th>当前值</th><th>说明 / 建议</th></tr></thead>
+      <tbody>${lintHTML}</tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>AI 分析</h2>
+    <div class="summary"><b>总结</b><p>${escapeHTML(analysis.summary)}</p></div>
+    <h2>优势</h2><ul>${strengthsHTML}</ul>
+    <h2>改进建议</h2><div class="improvements">${improvementsHTML}</div>
+    <div class="verdict"><b>总体判断：</b>${escapeHTML(analysis.verdict)}</div>
+    ${warningHTML}
+  </section>
+</main>
+</body>
+</html>
+`;
+      }
+
+      function downloadTextFile(filename, content, mimeType) {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+      }
+
+      function exportBaseName() {
+        const raw = currentExportSnapshot?.modelType || "model";
+        return raw.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "model";
+      }
+
+      function renderBudgetChart(config, estimates) {
+        budgetChart.replaceChildren();
+        if (!window.Plotly) {
+          const fallback = document.createElement("div");
+          fallback.className = "chart-fallback";
+          fallback.textContent = "Plotly.js 未能从 CDN 加载，参数表仍可正常查看。";
+          budgetChart.appendChild(fallback);
+          return;
+        }
+
+        const groups = parameterGroups(config, estimates);
+        const labels = groups.map((group) => group.name);
+        const values = groups.map((group) => group.params);
+        const annotations = groups.map((group) =>
+          `${formatCompact(group.params)} (${(100 * group.params / estimates.total).toFixed(1)}%)`
+        );
+        const customData = groups.map((group) => [
+          formatNumber(group.params),
+          `${(100 * group.params / estimates.total).toFixed(4)}%`
+        ]);
+        const maxValue = Math.max(...values);
+
+        const trace = {
+          type: "bar",
+          orientation: "h",
+          x: values,
+          y: labels,
+          text: annotations,
+          textposition: "outside",
+          cliponaxis: false,
+          textfont: { color: "#22252a", size: 10 },
+          marker: {
+            color: groups.map((group) => group.color),
+            line: { width: 0 }
+          },
+          customdata: customData,
+          hovertemplate: "<b>%{y}</b><br>params: %{customdata[0]}<br>share: %{customdata[1]}<extra></extra>"
+        };
+        const layout = {
+          paper_bgcolor: "#ffffff",
+          plot_bgcolor: "#ffffff",
+          showlegend: false,
+          font: {
+            family: "Segoe UI, Microsoft YaHei, Arial, sans-serif",
+            color: "#22252a",
+            size: 11
+          },
+          margin: { l: 158, r: 28, t: 8, b: 48 },
+          xaxis: {
+            title: { text: "Parameters", standoff: 8 },
+            range: [0, maxValue * 1.4],
+            tickformat: ".3s",
+            gridcolor: "#e4e8eb",
+            zeroline: false,
+            fixedrange: true
+          },
+          yaxis: {
+            autorange: "reversed",
+            ticks: "",
+            fixedrange: true,
+            automargin: true
+          },
+          bargap: 0.3,
+          hoverlabel: {
+            bgcolor: "#ffffff",
+            bordercolor: "#aebbc5",
+            font: { family: "Segoe UI, Microsoft YaHei, Arial, sans-serif", color: "#22252a", size: 12 }
+          }
+        };
+        const configObject = {
+          responsive: true,
+          displayLogo: false,
+          displayModeBar: false,
+          scrollZoom: false
+        };
+        const renderPromise = window.Plotly.newPlot(
+          budgetChart,
+          [trace],
+          layout,
+          configObject
+        );
+        if (renderPromise && typeof renderPromise.catch === "function") {
+          renderPromise.catch(() => {
+            budgetChart.replaceChildren();
+            const fallback = document.createElement("div");
+            fallback.className = "chart-fallback";
+            fallback.textContent = "参数图渲染失败，参数表仍可正常查看。";
+            budgetChart.appendChild(fallback);
+          });
+        }
+      }
+
+      const SVG_NS = "http://www.w3.org/2000/svg";
+
+      function svgNode(tagName, attributes = {}, text = null) {
+        const node = document.createElementNS(SVG_NS, tagName);
+        for (const [name, value] of Object.entries(attributes)) {
+          node.setAttribute(name, String(value));
+        }
+        if (text !== null) node.textContent = text;
+        return node;
+      }
+
+      function addTopologyText(svg, x, y, text, {
+        size = 9,
+        weight = 500,
+        fill = "#20252b",
+        anchor = "middle"
+      } = {}) {
+        svg.appendChild(svgNode("text", {
+          x,
+          y,
+          "font-size": size,
+          "font-weight": weight,
+          fill,
+          "text-anchor": anchor
+        }, text));
+      }
+
+      function addTopologyBox(svg, {
+        x, y, width, height, fill, stroke, lines, tooltip
+      }) {
+        const group = svgNode("g", { class: "topology-node" });
+        if (tooltip) group.appendChild(svgNode("title", {}, tooltip));
+        group.appendChild(svgNode("rect", {
+          x, y, width, height, rx: 8, fill, stroke
+        }));
+        const center = x + width / 2;
+        if (lines.length === 1) {
+          group.appendChild(svgNode("text", {
+            x: center,
+            y: y + height / 2 + 3,
+            "text-anchor": "middle",
+            "font-size": 9.5,
+            "font-weight": 700
+          }, lines[0]));
+        } else {
+          group.appendChild(svgNode("text", {
+            x: center,
+            y: y + height / 2 - 5,
+            "text-anchor": "middle",
+            "font-size": 9.5,
+            "font-weight": 700
+          }, lines[0]));
+          group.appendChild(svgNode("text", {
+            x: center,
+            y: y + height / 2 + 11,
+            "text-anchor": "middle",
+            "font-size": 9.5,
+            "font-weight": 700
+          }, lines[1]));
+        }
+        svg.appendChild(group);
+        return group;
+      }
+
+      function addTopologyArrow(svg, fromX, toX, y) {
+        svg.appendChild(svgNode("path", {
+          class: "topology-arrow",
+          d: `M ${fromX} ${y} H ${toX - 3}`,
+          "marker-end": "url(#topology-arrowhead)"
+        }));
+      }
+
+      function attachBlockTooltip(block, tooltipElement, text) {
+        const show = () => {
+          tooltipElement.textContent = text;
+          tooltipElement.hidden = false;
+        };
+        const hide = () => {
+          tooltipElement.hidden = true;
+        };
+        block.addEventListener("mouseenter", show);
+        block.addEventListener("mouseleave", hide);
+        block.addEventListener("focus", show);
+        block.addEventListener("blur", hide);
+      }
+
+      function renderTopology(config, estimates) {
+        topology.replaceChildren();
+        const tooltipElement = document.createElement("div");
+        tooltipElement.className = "topology-tooltip";
+        tooltipElement.hidden = true;
+        tooltipElement.style.left = "50%";
+        tooltipElement.style.top = "4px";
+
+        const frame = document.createElement("div");
+        frame.className = "topology-frame";
+        const collapsed = config.nLayers > 24;
+        const height = 148;
+        const nodeY = 22;
+        const nodeHeight = 104;
+        const stageGap = 22;
+        const inputWidth = 98;
+        const finalWidth = 94;
+        const headWidth = 88;
+        const blockWidth = config.nLayers <= 8 ? 76 : config.nLayers <= 16 ? 58 : 40;
+        const blockGap = config.nLayers <= 8 ? 10 : config.nLayers <= 16 ? 8 : 5;
+        const shownBlockWidth = collapsed ? 180 : blockWidth;
+        const shownBlockArea = collapsed
+          ? shownBlockWidth
+          : config.nLayers * blockWidth + (config.nLayers - 1) * blockGap;
+        const totalWidth = inputWidth + stageGap + shownBlockArea + stageGap + finalWidth + stageGap + headWidth;
+        const centerY = nodeY + nodeHeight / 2;
+        const layerNormPerBlock = 4 * config.hiddenSize;
+        const blockParams = estimates.attentionPerLayer + estimates.mlpPerLayer + layerNormPerBlock;
+
+        const svg = svgNode("svg", {
+          class: "topology-svg",
+          viewBox: `0 0 ${totalWidth} ${height}`,
+          role: "img",
+          "aria-label": "Input Embedding 到 N 个 Transformer Block、Final LayerNorm 和 Output Head 的结构拓扑"
+        });
+        const defs = svgNode("defs");
+        const marker = svgNode("marker", {
+          id: "topology-arrowhead",
+          markerWidth: 7,
+          markerHeight: 7,
+          refX: 6,
+          refY: 3.5,
+          orient: "auto",
+          markerUnits: "strokeWidth"
+        });
+        marker.appendChild(svgNode("path", { d: "M 0 0 L 7 3.5 L 0 7 Z", fill: "#7b8a96" }));
+        defs.appendChild(marker);
+        svg.appendChild(defs);
+
+        addTopologyBox(svg, {
+          x: 0,
+          y: nodeY,
+          width: inputWidth,
+          height: nodeHeight,
+          fill: "#E7F3F9",
+          stroke: "#0072B2",
+          lines: ["Input", "Embedding"],
+          tooltip: `Input Embedding · ${formatNumber(estimates.embedding)} estimated params`
+        });
+        let cursor = inputWidth;
+        addTopologyArrow(svg, cursor, cursor + stageGap, centerY);
+        cursor += stageGap;
+
+        if (collapsed) {
+          const block = svgNode("g", {
+            class: "topology-block",
+            tabindex: 0,
+            role: "group",
+            "aria-label": `Transformer Block 折叠显示，乘 ${config.nLayers}`,
+            "data-layers": config.nLayers,
+            "data-params": config.nLayers * blockParams
+          });
+          const blockText = `${config.nLayers} collapsed blocks · ${formatNumber(config.nLayers * blockParams)} estimated params\n`
+            + `Attention: ${formatNumber(config.nLayers * estimates.attentionPerLayer)} · `
+            + `MLP: ${formatNumber(config.nLayers * estimates.mlpPerLayer)} · `
+            + `LayerNorm: ${formatNumber(config.nLayers * layerNormPerBlock)}`;
+          block.appendChild(svgNode("title", {}, `Transformer Block × ${config.nLayers}: ${formatNumber(config.nLayers * blockParams)} estimated params`));
+          block.appendChild(svgNode("rect", {
+            x: cursor,
+            y: nodeY,
+            width: shownBlockWidth,
+            height: nodeHeight,
+            rx: 9,
+            fill: "#EDF7FB",
+            stroke: "#0072B2",
+            "stroke-width": 1.4
+          }));
+          block.appendChild(svgNode("text", {
+            x: cursor + shownBlockWidth / 2,
+            y: nodeY + 32,
+            "text-anchor": "middle",
+            "font-size": 10,
+            "font-weight": 700
+          }, "Transformer Block"));
+          block.appendChild(svgNode("text", {
+            x: cursor + shownBlockWidth / 2,
+            y: nodeY + 68,
+            "text-anchor": "middle",
+            "font-size": 23,
+            "font-weight": 800,
+            fill: "#0072B2"
+          }, `× ${config.nLayers}`));
+          block.appendChild(svgNode("text", {
+            x: cursor + shownBlockWidth / 2,
+            y: nodeY + 88,
+            "text-anchor": "middle",
+            "font-size": 8,
+            fill: "#5d6670"
+          }, "collapsed blocks"));
+          svg.appendChild(block);
+          attachBlockTooltip(block, tooltipElement, blockText);
+          cursor += shownBlockWidth;
+        } else {
+          for (let layer = 0; layer < config.nLayers; layer += 1) {
+            const block = svgNode("g", {
+              class: "topology-block",
+              tabindex: 0,
+              role: "group",
+              "aria-label": `Layer ${layer}，估算参数 ${formatNumber(blockParams)}`,
+              "data-layer": layer,
+              "data-params": blockParams,
+              "data-attention": estimates.attentionPerLayer,
+              "data-mlp": estimates.mlpPerLayer,
+              "data-layernorm": layerNormPerBlock
+            });
+            const blockText = `Layer ${layer} · ${formatNumber(blockParams)} estimated params\n`
+              + `Attention: ${formatNumber(estimates.attentionPerLayer)} · `
+              + `MLP: ${formatNumber(estimates.mlpPerLayer)} · `
+              + `LayerNorm: ${formatNumber(layerNormPerBlock)}`;
+            block.appendChild(svgNode("title", {}, blockText.replace("\n", ": ")));
+            block.appendChild(svgNode("rect", {
+              x: cursor,
+              y: nodeY,
+              width: blockWidth,
+              height: nodeHeight,
+              rx: 7,
+              fill: "#FFFFFF",
+              stroke: "#0072B2",
+              "stroke-width": 1.25
+            }));
+            block.appendChild(svgNode("text", {
+              x: cursor + blockWidth / 2,
+              y: nodeY + 15,
+              "text-anchor": "middle",
+              "font-size": 8.2,
+              "font-weight": 800,
+              fill: "#003B5C"
+            }, `L${layer}`));
+            block.appendChild(svgNode("rect", {
+              x: cursor + 4,
+              y: nodeY + 23,
+              width: blockWidth - 8,
+              height: 25,
+              rx: 4,
+              fill: "#FFF3D6",
+              stroke: "#E69F00",
+              "stroke-width": 0.9
+            }));
+            block.appendChild(svgNode("text", {
+              x: cursor + blockWidth / 2,
+              y: nodeY + 39,
+              "text-anchor": "middle",
+              "font-size": blockWidth < 48 ? 6.2 : 7.2,
+              "font-weight": 700,
+              fill: "#6F4600"
+            }, "Attention"));
+            block.appendChild(svgNode("rect", {
+              x: cursor + 4,
+              y: nodeY + 54,
+              width: blockWidth - 8,
+              height: 25,
+              rx: 4,
+              fill: "#E7F6F1",
+              stroke: "#009E73",
+              "stroke-width": 0.9
+            }));
+            block.appendChild(svgNode("text", {
+              x: cursor + blockWidth / 2,
+              y: nodeY + 70,
+              "text-anchor": "middle",
+              "font-size": blockWidth < 48 ? 6.8 : 7.6,
+              "font-weight": 700,
+              fill: "#005E45"
+            }, "MLP"));
+            block.appendChild(svgNode("text", {
+              x: cursor + blockWidth / 2,
+              y: nodeY + 94,
+              "text-anchor": "middle",
+              "font-size": 6.6,
+              fill: "#5d6670"
+            }, "2× LN"));
+            svg.appendChild(block);
+            attachBlockTooltip(block, tooltipElement, blockText);
+            cursor += blockWidth;
+            if (layer < config.nLayers - 1) {
+              addTopologyArrow(svg, cursor, cursor + blockGap, centerY);
+              cursor += blockGap;
+            }
+          }
+        }
+
+        addTopologyArrow(svg, cursor, cursor + stageGap, centerY);
+        cursor += stageGap;
+        addTopologyBox(svg, {
+          x: cursor,
+          y: nodeY,
+          width: finalWidth,
+          height: nodeHeight,
+          fill: "#E8F6FC",
+          stroke: "#56B4E9",
+          lines: ["Final", "LayerNorm"],
+          tooltip: `Final LayerNorm · ${formatNumber(2 * config.hiddenSize)} estimated params`
+        });
+        cursor += finalWidth;
+        addTopologyArrow(svg, cursor, cursor + stageGap, centerY);
+        cursor += stageGap;
+        const outputTooltip = config.tiedEmbeddings
+          ? "Output Head · weights tied to Input Embedding"
+          : `Output Head · ${formatNumber(estimates.untiedHead)} estimated params`;
+        addTopologyBox(svg, {
+          x: cursor,
+          y: nodeY,
+          width: headWidth,
+          height: nodeHeight,
+          fill: "#E7F6F1",
+          stroke: "#009E73",
+          lines: ["Output", "Head"],
+          tooltip: outputTooltip
+        });
+
+        frame.appendChild(svg);
+        topology.append(tooltipElement, frame);
+      }
+
+      function hideError() {
+        errorPanel.hidden = true;
+        errorDetails.replaceChildren();
+      }
+
+      function showError(message, details = []) {
+        result.hidden = true;
+        visualStack.hidden = true;
+        if (window.Plotly && budgetChart.data) window.Plotly.purge(budgetChart);
+        budgetChart.replaceChildren();
+        topology.replaceChildren();
+        errorMessage.textContent = message;
+        errorDetails.replaceChildren();
+        for (const detail of details) {
+          const item = document.createElement("li");
+          item.textContent = detail;
+          errorDetails.appendChild(item);
+        }
+        errorPanel.hidden = false;
+        dropStatus.textContent = "配置读取失败";
+      }
+
+      function addField(label, value, note = "", wide = false) {
+        const field = document.createElement("div");
+        field.className = `field${wide ? " wide" : ""}`;
+        const labelNode = document.createElement("span");
+        labelNode.className = "field-label";
+        labelNode.textContent = label;
+        const valueNode = document.createElement("strong");
+        valueNode.className = "field-value";
+        valueNode.textContent = value;
+        field.append(labelNode, valueNode);
+        if (note) {
+          const noteNode = document.createElement("span");
+          noteNode.className = "field-note";
+          noteNode.textContent = note;
+          field.appendChild(noteNode);
+        }
+        fieldGrid.appendChild(field);
+      }
+
+      function formatMeasured(value) {
+        if (value === null || value === undefined) return "—";
+        return Number.isInteger(value)
+          ? formatNumber(value)
+          : new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value);
+      }
+
+      function differsByMoreThanOnePercent(estimated, measured) {
+        if (measured === null || measured === undefined) return false;
+        if (estimated === 0) return measured !== 0;
+        return Math.abs(measured - estimated) / Math.abs(estimated) > 0.01;
+      }
+
+      function addParameterRow(name, value, detail, {
+        total = false,
+        measured = null,
+        hasMeasurement = false
+      } = {}) {
+        const row = document.createElement("tr");
+        if (total) row.className = "total-row";
+        const mismatched = hasMeasurement && differsByMoreThanOnePercent(value, measured);
+        if (mismatched) row.classList.add("mismatch-row");
+        const nameCell = document.createElement("td");
+        nameCell.textContent = name;
+        const estimatedCell = document.createElement("td");
+        estimatedCell.textContent = formatNumber(value);
+        if (total) {
+          const note = document.createElement("span");
+          note.className = "total-note";
+          note.textContent = `约 ${(value / 1_000_000).toFixed(1)}M`;
+          estimatedCell.appendChild(note);
+        }
+        const measuredCell = document.createElement("td");
+        measuredCell.textContent = hasMeasurement ? formatMeasured(measured) : "—";
+        if (!hasMeasurement) measuredCell.className = "measured-empty";
+        if (mismatched) {
+          const flag = document.createElement("span");
+          flag.className = "difference-flag";
+          flag.textContent = "差异 >1%";
+          measuredCell.appendChild(flag);
+        }
+        const detailCell = document.createElement("td");
+        detailCell.textContent = detail;
+        row.append(nameCell, estimatedCell, measuredCell, detailCell);
+        parameterRows.appendChild(row);
+        return mismatched;
+      }
+
+      function renderConfig(
+        config,
+        sourceName,
+        measurement = null,
+        rawConfig = null,
+        tensors = []
+      ) {
+        const estimates = estimateParameters(config);
+        const hasMeasurement = measurement !== null;
+        let hasMismatch = false;
+        hideError();
+        fieldGrid.replaceChildren();
+        parameterRows.replaceChildren();
+        assumptionsList.replaceChildren();
+
+        resultModel.textContent = config.modelType;
+        sourceFile.textContent = sourceName;
+        budgetSourceBadge.textContent = hasMeasurement
+          ? "estimated vs measured"
+          : "estimated only";
+        budgetSourceBadge.classList.toggle("has-measurement", hasMeasurement);
+        measurementWarning.hidden = true;
+        measurementWarning.textContent = "";
+
+        addField("模型类型", config.modelType, "model_type / architecture", true);
+        addField("n_layers", String(config.nLayers), `来源：${config.sourceAliases.layers}`);
+        addField("n_heads", String(config.nHeads), `来源：${config.sourceAliases.heads}`);
+        addField("hidden_size", String(config.hiddenSize), `来源：${config.sourceAliases.hidden}`);
+        addField("n_embd", String(config.nEmbd), "嵌入维度");
+        addField("vocab_size", String(config.vocabSize));
+        addField("intermediate_size", String(config.intermediateSize), config.intermediateSource, true);
+
+        const embeddingDetail = config.positionSize > 0
+          ? `token ${config.vocabSize}×${config.hiddenSize} + position ${config.positionSize}×${config.hiddenSize}`
+          : `token ${config.vocabSize}×${config.hiddenSize}`;
+        hasMismatch = addParameterRow("Embedding", estimates.embedding, embeddingDetail, {
+          measured: measurement?.embedding,
+          hasMeasurement
+        }) || hasMismatch;
+        hasMismatch = addParameterRow(
+          "Attention / layer",
+          estimates.attentionPerLayer,
+          `Q、K、V、输出投影${config.attentionBias ? "及偏置" : "（无偏置）"}`,
+          {
+            measured: measurement?.attentionPerLayer,
+            hasMeasurement
+          }
+        ) || hasMismatch;
+        hasMismatch = addParameterRow(
+          "MLP / layer",
+          estimates.mlpPerLayer,
+          `${config.hiddenSize} → ${config.intermediateSize} → ${config.hiddenSize}${config.mlpBias ? "，含偏置" : "，无偏置"}`,
+          {
+            measured: measurement?.mlpPerLayer,
+            hasMeasurement
+          }
+        ) || hasMismatch;
+        hasMismatch = addParameterRow(
+          "LayerNorm",
+          estimates.layerNorm,
+          `${config.nLayers} × 两层，加最终 LayerNorm`,
+          {
+            measured: measurement?.layerNorm,
+            hasMeasurement
+          }
+        ) || hasMismatch;
+        if (estimates.untiedHead > 0 || (hasMeasurement && measurement.outputHead > 0)) {
+          hasMismatch = addParameterRow("Output head", estimates.untiedHead, "未绑定输出投影", {
+            measured: measurement?.outputHead,
+            hasMeasurement
+          }) || hasMismatch;
+        }
+        if (hasMeasurement && measurement.other > 0) {
+          hasMismatch = addParameterRow("Other tensors", 0, "safetensors 中未归类的张量", {
+            measured: measurement.other,
+            hasMeasurement
+          }) || hasMismatch;
+        }
+        hasMismatch = addParameterRow(
+          "Total parameters",
+          estimates.total,
+          `${config.nLayers} 层累加`,
+          {
+            total: true,
+            measured: measurement?.totalParams,
+            hasMeasurement
+          }
+        ) || hasMismatch;
+
+        if (hasMismatch) {
+          measurementWarning.hidden = false;
+          measurementWarning.textContent = "estimated 与 measured 存在超过 1% 的差异：权重文件与 config 的结构假设可能不匹配。";
+        }
+
+        const assumptions = [
+          config.tiedEmbeddings
+            ? "输入 token embedding 与输出投影共享权重，总参数中不重复计算 LM head。"
+            : "tie_word_embeddings 为 false，因此额外计入未绑定的输出投影。",
+          config.positionSize > 0
+            ? `计入 ${config.positionSize} 个可学习位置 embedding。`
+            : "配置未提供位置表长度，估算不包含可学习位置 embedding。",
+          "Attention 按标准 Q/K/V 与输出投影估算；MLP 按 hidden → intermediate → hidden 估算。",
+          "LayerNorm 按每个 block 两层、模型末尾一层，并计入 weight 与 bias。",
+          "这是结构级近似；实现细节、共享权重、量化或额外模块可能造成差异。"
+        ];
+        if (config.inferred) {
+          assumptions.unshift(
+            `当前配置仅从 ${measurement.fileCount} 个 safetensors 文件推断；n_heads 按 head_dim=${config.inferredHeadDimension} 假设。`
+          );
+        }
+        if (hasMeasurement) {
+          assumptions.unshift(
+            `measured 来自 ${measurement.fileCount} 个 safetensors 文件的 ${measurement.tensorCount} 个 header descriptor；只读取了头部，没有读取张量数据。`
+          );
+        }
+        for (const text of assumptions) {
+          const item = document.createElement("li");
+          item.textContent = text;
+          assumptionsList.appendChild(item);
+        }
+
+        dropStatus.textContent = `已解析 ${sourceName}`;
+        result.hidden = false;
+        visualStack.hidden = false;
+        renderBudgetChart(config, estimates);
+        const lintResults = runArchitectureLint(config, rawConfig, tensors);
+        renderArchitectureLint(lintResults);
+        const aiEvidence = buildAIEvidence(config, estimates, measurement, lintResults);
+        currentExportSnapshot = {
+          modelType: config.modelType,
+          sourceName,
+          dataSource: measurement ? "measured" : "estimated",
+          totalEstimated: estimates.total,
+          analysisTotalParams: measurement ? measurement.totalParams : estimates.total,
+          fields: [
+            { label: "模型类型", value: config.modelType, note: "model_type / architecture" },
+            { label: "n_layers", value: String(config.nLayers), note: `来源：${config.sourceAliases.layers}` },
+            { label: "n_heads", value: String(config.nHeads), note: `来源：${config.sourceAliases.heads}` },
+            { label: "hidden_size", value: String(config.hiddenSize), note: `来源：${config.sourceAliases.hidden}` },
+            { label: "n_embd", value: String(config.nEmbd), note: "嵌入维度" },
+            { label: "vocab_size", value: String(config.vocabSize), note: "" },
+            { label: "intermediate_size", value: String(config.intermediateSize), note: config.intermediateSource }
+          ],
+          lint: lintResults
+        };
+        resetAIForEvidence(aiEvidence, lintResults);
+        renderTopology(config, estimates);
+      }
+
+      function loadConfigObject(config, sourceName = "config.json") {
+        try {
+          const normalized = normalizeConfig(config);
+          renderConfig(normalized, sourceName, null, config, []);
+          return normalized;
+        } catch (error) {
+          if (error instanceof ConfigValidationError) {
+            showError(error.message, error.details);
+          } else {
+            showError("处理配置时发生错误。", [String(error?.message || error)]);
+          }
+          return null;
+        }
+      }
+
+      function fileKind(name) {
+        const lower = String(name || "").toLowerCase();
+        if (lower === "config.json") return "config";
+        if (lower.endsWith(".safetensors")) return "safetensors";
+        if (lower.endsWith(".pt") || lower.endsWith(".pth")) return "pytorch";
+        return null;
+      }
+
+      async function handleInputFiles(entries) {
+        const files = entries
+          .filter((entry) => entry && entry.file)
+          .map((entry) => ({
+            file: entry.file,
+            path: entry.path || entry.file.webkitRelativePath || entry.file.name || "未命名文件",
+            kind: fileKind(entry.file.name)
+          }))
+          .filter((entry) => entry.kind !== null);
+        const pytorchFiles = files.filter((entry) => entry.kind === "pytorch");
+        if (pytorchFiles.length > 0) {
+          showError("暂不支持 PyTorch pickle 格式，请使用 safetensors", [
+            ...pytorchFiles.map((entry) => entry.path)
+          ]);
+          return null;
+        }
+
+        const configFiles = files
+          .filter((entry) => entry.kind === "config")
+          .sort((left, right) => left.path.localeCompare(right.path));
+        const safetensorFiles = files
+          .filter((entry) => entry.kind === "safetensors")
+          .sort((left, right) => left.path.localeCompare(right.path));
+        if (configFiles.length === 0 && safetensorFiles.length === 0) {
+          showError("未找到可用配置。", ["请选择 config.json 或 .safetensors 文件（也支持包含它们的文件夹）。"]);
+          return null;
+        }
+
+        dropStatus.textContent = safetensorFiles.length > 0
+          ? `正在读取 ${safetensorFiles.length} 个 safetensors header…`
+          : `正在读取 ${configFiles[0].path}…`;
+        try {
+          const tensors = [];
+          for (const entry of safetensorFiles) {
+            const parsed = await parseSafetensorsFile(entry.file, entry.path);
+            tensors.push(...parsed.tensors);
+          }
+          const seenNames = new Set();
+          for (const tensor of tensors) {
+            if (seenNames.has(tensor.name)) {
+              throw new Error(`多个 safetensors 文件中出现重复张量名：${tensor.name}`);
+            }
+            seenNames.add(tensor.name);
+          }
+
+          let config;
+          let rawConfig = null;
+          if (configFiles.length > 0) {
+            const configPath = configFiles[0].path;
+            try {
+              rawConfig = JSON.parse(await configFiles[0].file.text());
+            } catch (error) {
+              throw new ConfigValidationError(`${configPath} 不是有效的 JSON。`, [
+                String(error?.message || error)
+              ]);
+            }
+            config = normalizeConfig(rawConfig);
+          } else {
+            config = inferConfigFromSafetensors(tensors);
+          }
+
+          const measurement = tensors.length > 0
+            ? measureSafetensors(tensors, config)
+            : null;
+          const sourceNames = [];
+          if (configFiles.length > 0) sourceNames.push(configFiles[0].path);
+          if (safetensorFiles.length > 0) {
+            const safetensorsSource = safetensorFiles.length === 1
+              ? safetensorFiles[0].path
+              : `${safetensorFiles.length} safetensors shards`;
+            sourceNames.push(
+              configFiles.length === 0
+                ? `${safetensorsSource} (inferred)`
+                : safetensorsSource
+            );
+          }
+          renderConfig(
+            config,
+            sourceNames.join(" + "),
+            measurement,
+            rawConfig ?? null,
+            tensors
+          );
+          return { config, measurement };
+        } catch (error) {
+          if (error instanceof ConfigValidationError) {
+            showError(error.message, error.details);
+          } else {
+            showError("读取模型文件失败。", [String(error?.message || error)]);
+          }
+          return null;
+        }
+      }
+
+      async function loadConfigFile(file, suppliedSourceName = null) {
+        const path = suppliedSourceName || file.webkitRelativePath || file.name || "config.json";
+        return handleInputFiles([{ file, path }]);
+      }
+
+      function readAllDirectoryEntries(reader) {
+        return new Promise((resolve, reject) => {
+          const entries = [];
+          const readBatch = () => {
+            reader.readEntries((batch) => {
+              if (batch.length === 0) {
+                resolve(entries);
+                return;
+              }
+              entries.push(...batch);
+              readBatch();
+            }, reject);
+          };
+          readBatch();
+        });
+      }
+
+      async function collectRelevantEntries(entry, rootPath = "") {
+        const queue = [{ entry, path: rootPath }];
+        const found = [];
+        while (queue.length > 0) {
+          const current = queue.shift();
+          const currentPath = current.path
+            ? `${current.path}/${current.entry.name}`
+            : current.entry.name;
+          if (current.entry.isFile) {
+            if (fileKind(current.entry.name) !== null) {
+              const file = await new Promise((resolve, reject) => {
+                current.entry.file(resolve, reject);
+              });
+              found.push({ file, path: currentPath });
+            }
+            continue;
+          }
+          if (current.entry.isDirectory) {
+            const reader = current.entry.createReader();
+            const children = await readAllDirectoryEntries(reader);
+            for (const child of children) {
+              queue.push({ entry: child, path: currentPath });
+            }
+          }
+        }
+        return found;
+      }
+
+      async function handleDroppedItems(dataTransfer) {
+        dropZone.classList.remove("is-dragging");
+        dragDepth = 0;
+        dropStatus.textContent = "正在查找 config.json 与 safetensors…";
+
+        const entries = [];
+        if (dataTransfer.items) {
+          for (const item of Array.from(dataTransfer.items)) {
+            if (item.kind !== "file") continue;
+            const entry = item.webkitGetAsEntry?.();
+            if (entry) entries.push(entry);
+          }
+        }
+
+        try {
+          const relevantEntries = [];
+          if (entries.length > 0) {
+            for (const entry of entries) {
+              relevantEntries.push(...await collectRelevantEntries(entry));
+            }
+          } else {
+            relevantEntries.push(
+              ...Array.from(dataTransfer.files || []).map((file) => ({ file, path: file.name }))
+            );
+          }
+          if (relevantEntries.length === 0) {
+            showError("拖入的内容中没有 config.json 或 safetensors。", []);
+            return;
+          }
+          await handleInputFiles(relevantEntries);
+        } catch (error) {
+          showError("遍历拖入内容时发生错误。", [String(error?.message || error)]);
+        }
+      }
+
+      chooseFile.addEventListener("click", (event) => {
+        event.stopPropagation();
+        fileInput.click();
+      });
+      chooseFolder.addEventListener("click", (event) => {
+        event.stopPropagation();
+        folderInput.click();
+      });
+      aiAnalyzeButton.addEventListener("click", runAIAnalysis);
+      aiEngineSelect.addEventListener("change", syncAIEngineUI);
+      aiAPIProvider.addEventListener("change", syncAPIProviderUI);
+      aiAPIKey.addEventListener("input", () => {
+        try {
+          if (aiAPIKey.value) {
+            localStorage.setItem("nnviz_api_key", aiAPIKey.value);
+          } else {
+            localStorage.removeItem("nnviz_api_key");
+          }
+        } catch {
+          // Storage can be unavailable in hardened/private browser contexts.
+        }
+      });
+      aiExportMarkdown.addEventListener("click", () => {
+        try {
+          downloadTextFile(
+            `${exportBaseName()}-analysis.md`,
+            buildAnalysisMarkdown(),
+            "text/markdown;charset=utf-8"
+          );
+          setAIStatus("Markdown 分析结果已导出");
+        } catch (error) {
+          setAIStatus(`导出 Markdown 失败：${String(error?.message || error)}`, true);
+        }
+      });
+      aiExportHtml.addEventListener("click", async () => {
+        try {
+          const html = await buildFullHTMLExport();
+          downloadTextFile(
+            `${exportBaseName()}-report.html`,
+            html,
+            "text/html;charset=utf-8"
+          );
+          setAIStatus("完整 HTML 报告已导出");
+        } catch (error) {
+          setAIStatus(`导出 HTML 失败：${String(error?.message || error)}`, true);
+        }
+      });
+      dropZone.addEventListener("click", (event) => {
+        if (!event.target.closest("button")) fileInput.click();
+      });
+      dropZone.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          fileInput.click();
+        }
+      });
+
+      fileInput.addEventListener("change", async () => {
+        const files = Array.from(fileInput.files || []);
+        if (files.length > 0) {
+          await handleInputFiles(files.map((file) => ({ file, path: file.name })));
+        }
+        fileInput.value = "";
+      });
+      folderInput.addEventListener("change", async () => {
+        const files = Array.from(folderInput.files || []);
+        const relevant = files
+          .filter((file) => fileKind(file.name) !== null)
+          .map((file) => ({
+            file,
+            path: file.webkitRelativePath || file.name
+          }));
+        if (relevant.length > 0) {
+          await handleInputFiles(relevant);
+        } else {
+          showError("所选文件夹中没有 config.json 或 safetensors。", []);
+        }
+        folderInput.value = "";
+      });
+
+      dropZone.addEventListener("dragenter", (event) => {
+        event.preventDefault();
+        dragDepth += 1;
+        dropZone.classList.add("is-dragging");
+      });
+      dropZone.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      });
+      dropZone.addEventListener("dragleave", (event) => {
+        event.preventDefault();
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) dropZone.classList.remove("is-dragging");
+      });
+      dropZone.addEventListener("drop", (event) => {
+        event.preventDefault();
+        if (event.dataTransfer) handleDroppedItems(event.dataTransfer);
+      });
+      window.addEventListener("dragover", (event) => event.preventDefault());
+      window.addEventListener("drop", (event) => event.preventDefault());
+
+      try {
+        const storedKey = localStorage.getItem("nnviz_api_key");
+        if (storedKey) aiAPIKey.value = storedKey;
+      } catch {
+        // Keep the password field usable even if localStorage is blocked.
+      }
+      syncAPIProviderUI();
+      syncAIEngineUI();
+
+      window.NNVizViewer = Object.freeze({
+        loadConfigObject,
+        loadConfigFile,
+        handleInputFiles,
+        normalizeConfig,
+        estimateParameters,
+        parseSafetensorsFile,
+        inferConfigFromSafetensors,
+        measureSafetensors,
+        buildAIEvidence,
+        validateAIAnalysis,
+        prepareWebLLMAppConfig,
+        runAIAnalysis,
+        resolveAPIRequestConfig,
+        callAPIForAnalysis,
+        buildAnalysisMarkdown,
+        buildFullHTMLExport
+      });
+    })();
+  </script>
+</body>
+</html>
